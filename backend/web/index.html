@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0b111b" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f3f6fb" media="(prefers-color-scheme: light)" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Kova" />
+    <meta name="author" content="ADNAN YILMAZ" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <title>Kova Mobil — ADNAN YILMAZ</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <!-- UZAKTAN ERİŞİM PIN EKRANI -->
+    <div id="pinOverlay" class="pin-overlay hidden" role="dialog" aria-modal="true" aria-label="PIN Girişi">
+      <div class="pin-card">
+        <img src="/icon.svg" alt="Kova" class="pin-icon" />
+        <h2>Kova Mobil</h2>
+        <p class="pin-author">Geliştirici: <strong>ADNAN YILMAZ</strong></p>
+        <p class="pin-desc">Uzaktan güvenli erişim için bilgisayarındaki erişim PIN'ini gir.</p>
+        <input
+          id="pinInput"
+          type="password"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          placeholder="Erişim PIN'i"
+        />
+        <button type="button" id="pinSubmitBtn" class="btn-primary full-width">Giriş Yap</button>
+        <p id="pinError" class="form-msg hidden"></p>
+      </div>
+    </div>
+
+    <div class="app-shell">
+      <header class="top-bar">
+        <div class="brand">
+          <img src="/icon.svg" alt="Kova" class="brand-icon" />
+          <div>
+            <div class="brand-title-row">
+              <h1>Kova</h1>
+              <span class="badge-ios">iOS</span>
+            </div>
+            <p class="brand-sub">Geliştirici: <strong>ADNAN YILMAZ</strong></p>
+          </div>
+        </div>
+        <div class="status-pill" id="connectionPill" title="Sunucu durumu">
+          <span class="dot"></span>
+          <span id="connectionText">Bağlanıyor</span>
+        </div>
+      </header>
+
+      <main class="main-content">
+        <!-- SEKMELİ GÖRÜNÜM 1: İNDİR -->
+        <section id="tab-download" class="tab-panel active" aria-label="İndir">
+          <div class="card">
+            <label for="urlInput" class="field-label">Medya veya Oynatma Listesi Bağlantısı</label>
+            <div class="url-row">
+              <input
+                id="urlInput"
+                type="url"
+                inputmode="url"
+                autocomplete="off"
+                autocorrect="off"
+                spellcheck="false"
+                placeholder="Bağlantıyı buraya yapıştır..."
+              />
+              <button type="button" id="pasteBtn" class="btn-ghost" title="Panodan yapıştır">Yapıştır</button>
+            </div>
+            <div class="action-row">
+              <button type="button" id="inspectBtn" class="btn-secondary">Önizle</button>
+              <button type="button" id="quickDownloadBtn" class="btn-primary">Hemen İndir</button>
+            </div>
+            <p id="formMessage" class="form-msg hidden" role="status"></p>
+          </div>
+
+          <!-- ÖNİZLEME / OYNATMA LİSTESİ -->
+          <div id="previewCard" class="card preview-card hidden">
+            <div class="preview-header">
+              <img id="previewThumb" class="preview-thumb hidden" alt="Kapak önizlemesi" />
+              <div class="preview-meta">
+                <div class="preview-badges">
+                  <span id="licenseBadge" class="chip-badge">Standart Lisans</span>
+                  <span id="durationBadge" class="chip-muted hidden"></span>
+                </div>
+                <h2 id="previewTitle" class="preview-title"></h2>
+                <p id="previewUploader" class="preview-uploader"></p>
+              </div>
+            </div>
+
+            <div id="playlistBox" class="playlist-box hidden">
+              <div class="playlist-toolbar">
+                <span id="playlistCount" class="muted-text">0 video</span>
+                <div class="playlist-actions">
+                  <button type="button" id="selectAllBtn" class="btn-mini">Tümünü Seç</button>
+                  <button type="button" id="clearAllBtn" class="btn-mini">Temizle</button>
+                </div>
+              </div>
+              <div id="playlistList" class="playlist-list"></div>
+            </div>
+
+            <button type="button" id="startPreviewDownloadBtn" class="btn-primary full-width">
+              Seçili Biçimde İndir
+            </button>
+          </div>
+
+          <!-- BİÇİM SEÇİMİ (8 BİÇİM) -->
+          <div class="card">
+            <div class="section-head">
+              <h2>Biçim</h2>
+              <div class="segmented" role="tablist" aria-label="Medya türü">
+                <button type="button" class="seg-btn active" data-group="audio">Ses</button>
+                <button type="button" class="seg-btn" data-group="video">Video</button>
+              </div>
+            </div>
+
+            <div id="formatGrid" class="format-grid"></div>
+            <p id="formatDesc" class="format-desc"></p>
+
+            <!-- MP3 BİT HIZI -->
+            <div id="bitrateRow" class="sub-option">
+              <span class="sub-label">MP3 Kalitesi</span>
+              <div class="pill-group" id="bitratePills">
+                <button type="button" class="pill active" data-bitrate="320">320 kbps</button>
+                <button type="button" class="pill" data-bitrate="256">256 kbps</button>
+                <button type="button" class="pill" data-bitrate="192">192 kbps</button>
+                <button type="button" class="pill" data-bitrate="128">128 kbps</button>
+              </div>
+            </div>
+
+            <!-- VİDEO ÇÖZÜNÜRLÜĞÜ -->
+            <div id="resolutionRow" class="sub-option hidden">
+              <span class="sub-label">Çözünürlük</span>
+              <div class="pill-group" id="resPills">
+                <button type="button" class="pill" data-res="4320">8K</button>
+                <button type="button" class="pill" data-res="2160">4K</button>
+                <button type="button" class="pill" data-res="1440">2K</button>
+                <button type="button" class="pill active" data-res="1080">1080p</button>
+                <button type="button" class="pill" data-res="720">720p</button>
+                <button type="button" class="pill" data-res="480">480p</button>
+              </div>
+            </div>
+
+            <!-- ALTYAZILAR -->
+            <div id="subtitleRow" class="sub-option hidden">
+              <span class="sub-label">Altyazı Gömme</span>
+              <div class="pill-group">
+                <button type="button" class="pill toggle-pill" id="subTrBtn" data-sub="tr">Türkçe (TR)</button>
+                <button type="button" class="pill toggle-pill" id="subEnBtn" data-sub="en">İngilizce (EN)</button>
+              </div>
+            </div>
+
+            <!-- SES / KAPAK SEÇENEKLERİ -->
+            <div class="toggles-list">
+              <label class="toggle-row" id="embedCoverRow">
+                <span>
+                  <strong>Kapak resmi göm</strong>
+                  <small id="embedCoverHint">Şarkı/video dosyasına kapak görselini ekler</small>
+                </span>
+                <input type="checkbox" id="embedCoverToggle" checked />
+              </label>
+
+              <label class="toggle-row" id="squareCoverRow">
+                <span>
+                  <strong>Kare kapak kırp</strong>
+                  <small>Müzik çalarlarda kapak resmini 1:1 kare yapar</small>
+                </span>
+                <input type="checkbox" id="squareCoverToggle" checked />
+              </label>
+
+              <label class="toggle-row" id="splitArtistRow">
+                <span>
+                  <strong>Sanatçı ve şarkıyı ayır</strong>
+                  <small>Başlıktaki "Sanatçı - Şarkı" yapısını etiketlere böler</small>
+                </span>
+                <input type="checkbox" id="splitArtistToggle" />
+              </label>
+            </div>
+          </div>
+
+          <div class="info-banner">
+            <strong>Otomatik Disk Temizliği Açık:</strong> Dosya iPhone'una indiğinde bilgisayarındaki geçici kopya otomatik silinir.
+          </div>
+        </section>
+
+        <!-- SEKMELİ GÖRÜNÜM 2: İNDİRMELER & GEÇMİŞ -->
+        <section id="tab-downloads" class="tab-panel" aria-label="İndirmeler">
+          <div class="section-bar">
+            <h2>İndirmeler &amp; Geçmiş</h2>
+            <button type="button" id="clearHistoryBtn" class="btn-mini">Geçmişi Temizle</button>
+          </div>
+          <div id="jobsList" class="jobs-list"></div>
+          <div id="emptyJobs" class="empty-state">
+            <p class="empty-title">Henüz indirme yok</p>
+            <p class="empty-sub">Bir bağlantı yapıştırıp indirmeyi başlattığında ilerleme burada görünür.</p>
+          </div>
+        </section>
+
+        <!-- SEKMELİ GÖRÜNÜM 3: AYARLAR & UZAKTAN ERİŞİM -->
+        <section id="tab-settings" class="tab-panel" aria-label="Ayarlar">
+          <div class="card remote-card">
+            <div class="section-head">
+              <h2 class="card-title" style="margin:0">Uzaktan Erişim (Farklı Ağ)</h2>
+              <span id="tunnelBadge" class="chip-muted">Kapalı</span>
+            </div>
+            <p class="muted-text" style="margin-bottom:10px">
+              iPhone'un mobil veride veya başka Wi-Fi'dayken aşağıdaki HTTPS bağlantısı ve PIN ile güvenle bağlanır.
+            </p>
+
+            <div class="remote-box">
+              <span class="sub-label">iPhone Uzak HTTPS Adresi (Cloudflare)</span>
+              <div class="copy-row">
+                <input id="tunnelUrlInput" type="text" readonly value="Başlatılmadı" />
+                <button type="button" id="copyTunnelBtn" class="btn-mini">Kopyala</button>
+              </div>
+              <div class="action-row" style="margin-top:8px">
+                <button type="button" id="startTunnelBtn" class="btn-primary">Tüneli Başlat</button>
+                <button type="button" id="stopTunnelBtn" class="btn-secondary">Durdur</button>
+              </div>
+            </div>
+
+            <div id="tailscaleBox" class="remote-box hidden">
+              <span class="sub-label">Tailscale Sabit Adresi</span>
+              <div class="copy-row">
+                <input id="tailscaleUrlInput" type="text" readonly />
+                <button type="button" id="copyTailscaleBtn" class="btn-mini">Kopyala</button>
+              </div>
+            </div>
+
+            <div class="remote-box">
+              <span class="sub-label">Aynı Wi-Fi Adresi</span>
+              <div class="copy-row">
+                <input id="lanUrlInput" type="text" readonly value="—" />
+                <button type="button" id="copyLanBtn" class="btn-mini">Kopyala</button>
+              </div>
+            </div>
+
+            <div class="remote-box" id="pinManageBox">
+              <span class="sub-label">iPhone Erişim PIN'i (Uzaktan giriş güvenliği)</span>
+              <div class="copy-row">
+                <input id="pinManageInput" type="text" maxlength="16" placeholder="En az 4 hane" />
+                <button type="button" id="savePinBtn" class="btn-mini">Kaydet</button>
+              </div>
+              <p id="remoteMsg" class="form-msg info hidden"></p>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">İndirme Ayarları</h2>
+            <div class="sub-option" style="margin-top:0;padding-top:0;border-top:none">
+              <span class="sub-label">Aynı Anda İndirme Sayısı (1–3)</span>
+              <div class="pill-group" id="concurrentPills">
+                <button type="button" class="pill" data-concurrent="1">1</button>
+                <button type="button" class="pill active" data-concurrent="2">2</button>
+                <button type="button" class="pill" data-concurrent="3">3</button>
+              </div>
+            </div>
+
+            <div class="toggles-list">
+              <label class="toggle-row">
+                <span>
+                  <strong>Aktarımdan hemen sonra PC'den sil</strong>
+                  <small>iPhone dosyayı aldıktan 4 sn sonra bilgisayardan temizler</small>
+                </span>
+                <input type="checkbox" id="deleteAfterToggle" checked />
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="section-head">
+              <h2 class="card-title" style="margin:0">Bileşen Durumu</h2>
+              <button type="button" id="refreshHealthBtn" class="btn-mini">Yenile</button>
+            </div>
+            <div id="enginesList" class="engines-list"></div>
+          </div>
+
+          <div class="card" id="localPowerCard">
+            <h2 class="card-title">Arka Plan Sunucusu (CMD Penceresiz)</h2>
+            <p class="muted-text" style="margin-bottom:10px">
+              Kova Mobil arka planda sessiz çalışır. İşin bittiğinde buradan tek tıkla kapatabilirsin.
+            </p>
+            <button type="button" id="shutdownBtn" class="btn-danger full-width" style="margin-top:0">
+              Arka Plan Sunucusunu Kapat
+            </button>
+          </div>
+
+          <div class="card about-card">
+            <h2 class="card-title">Hakkında &amp; Kullanım Notu</h2>
+            <p class="about-author">Programı Yazan: <strong>ADNAN YILMAZ</strong></p>
+            <p class="about-text">
+              Kova Mobil; kendi videolarını, izin aldığın içerikleri ve Creative Commons gibi serbest lisanslı medyaları kaydetmen için hazırlanmış reklamsız, kişisel bir araçtır. DRM korumalı veya üyelere özel içerikleri indirmez.
+            </p>
+            <p class="about-meta" id="versionMeta">Sürüm 1.1.0</p>
+          </div>
+        </section>
+      </main>
+
+      <nav class="tab-bar" aria-label="Alt gezinme">
+        <button type="button" class="tab-btn active" data-tab="download">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 18.5h16"/></svg>
+          <span>İndir</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="downloads">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          <span>İndirmeler</span>
+          <span id="activeCountBadge" class="tab-badge hidden">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.5 3.5-2-.6a6.8 6.8 0 0 0-.6-1.4l1-1.8-1.9-1.9-1.8 1a6.8 6.8 0 0 0-1.4-.6l-.6-2h-2.4l-.6 2a6.8 6.8 0 0 0-1.4.6l-1.8-1-1.9 1.9 1 1.8a6.8 6.8 0 0 0-.6 1.4l-2 .6v2.4l2 .6c.1.5.3 1 .6 1.4l-1 1.8 1.9 1.9 1.8-1c.5.2.9.4 1.4.6l.6 2h2.4l.6-2c.5-.1 1-.3 1.4-.6l1.8 1 1.9-1.9-1-1.8c.2-.5.4-.9.6-1.4l2-.6V12z"/></svg>
+          <span>Ayarlar</span>
+        </button>
+      </nav>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
