@@ -35,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-APP_VERSION = "2.0.2"
+APP_VERSION = "2.0.3"
 APP_AUTHOR = "ADNAN YILMAZ"
 DEFAULT_PORT = int(os.environ.get("PORT") or os.environ.get("KOVA_PORT") or "8765")
 BASE_DIR = Path(__file__).resolve().parent
@@ -867,6 +867,7 @@ def inspect_url(url: str) -> Dict[str, Any]:
 
 
 class KovaRequestHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     manager: JobManager
 
     def log_message(self, format: str, *args: Any) -> None:
@@ -906,6 +907,7 @@ class KovaRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, v)
@@ -1119,17 +1121,20 @@ class KovaRequestHandler(BaseHTTPRequestHandler):
             "Content-Disposition",
             f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{utf8_name}",
         )
+        self.send_header("Accept-Ranges", "none")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
         self.end_headers()
 
         completed = False
         try:
             with file_path.open("rb") as f:
                 while True:
-                    chunk = f.read(65536)
+                    chunk = f.read(262144)
                     if not chunk:
                         break
                     self.wfile.write(chunk)
+            self.wfile.flush()
             completed = True
         except (BrokenPipeError, ConnectionResetError):
             completed = False
@@ -1139,7 +1144,7 @@ class KovaRequestHandler(BaseHTTPRequestHandler):
                 job.status = "downloaded"
                 auto_del = self.manager.settings.get("deleteAfterDownload", True)
             if auto_del:
-                threading.Timer(6.0, self.manager.cleanup_job_files, args=(job_id,)).start()
+                threading.Timer(20.0, self.manager.cleanup_job_files, args=(job_id,)).start()
 
     def _serve_static(self, req_path: str) -> None:
         rel = req_path.lstrip("/") or "index.html"
@@ -1162,6 +1167,7 @@ class KovaRequestHandler(BaseHTTPRequestHandler):
         )
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(content)
 
