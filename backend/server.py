@@ -35,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-APP_VERSION = "2.0.1"
+APP_VERSION = "2.0.2"
 APP_AUTHOR = "ADNAN YILMAZ"
 DEFAULT_PORT = int(os.environ.get("PORT") or os.environ.get("KOVA_PORT") or "8765")
 BASE_DIR = Path(__file__).resolve().parent
@@ -240,7 +240,13 @@ def get_cookies_file() -> Optional[str]:
     """Render Secret File (/etc/secrets/cookies.txt), KOVA_COOKIES_B64 veya KOVA_COOKIES degiskeninden cerez dosyasi hazirlar."""
     secret_file = Path("/etc/secrets/cookies.txt")
     if secret_file.is_file() and secret_file.stat().st_size > 10:
-        return str(secret_file)
+        ensure_dirs()
+        shutil.copyfile(secret_file, COOKIES_PATH)
+        try:
+            os.chmod(COOKIES_PATH, 0o600)
+        except Exception:
+            pass
+        return str(COOKIES_PATH)
 
     b64_val = os.environ.get("KOVA_COOKIES_B64", "").strip()
     raw_val = os.environ.get("KOVA_COOKIES", "").strip()
@@ -310,6 +316,10 @@ def build_ytdlp_command(
         cmd += ["--ffmpeg-location", str(Path(ffmpeg_bin).parent)]
     if deno_bin:
         cmd += ["--js-runtimes", f"deno:{deno_bin}"]
+    else:
+        node_bin = find_binary("node")
+        if node_bin:
+            cmd += ["--js-runtimes", f"node:{node_bin}"]
     cookies_file = get_cookies_file()
     if cookies_file:
         cmd += ["--cookies", cookies_file]
