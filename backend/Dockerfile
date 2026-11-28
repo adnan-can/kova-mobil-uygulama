@@ -1,11 +1,22 @@
 FROM python:3.12-slim
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ffmpeg \
-    ca-certificates \
-    curl \
-    && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir -U yt-dlp
+RUN apt-get update && apt-get install -y --no-install-recommends 
+
+ffmpeg 
+
+ca-certificates 
+
+curl 
+
+unzip 
+
+nodejs 
+
+&& rm -rf /var/lib/apt/lists/* 
+
+&& (curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh || true) 
+
+&& pip install --no-cache-dir -U "yt-dlp[default]"
 
 WORKDIR /app
 COPY server.py /app/server.py
