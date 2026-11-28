@@ -8,6 +8,7 @@ indirme sonrası geçici dosyaları otomatik silen kişisel medya arka ucu.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -34,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.0.1"
 APP_AUTHOR = "ADNAN YILMAZ"
 DEFAULT_PORT = int(os.environ.get("PORT") or os.environ.get("KOVA_PORT") or "8765")
 BASE_DIR = Path(__file__).resolve().parent
@@ -43,6 +44,7 @@ DATA_DIR = Path(os.environ.get("KOVA_DATA_DIR", str(BASE_DIR / ".kova-data")))
 SETTINGS_PATH = DATA_DIR / "settings.json"
 PID_PATH = DATA_DIR / "server.pid"
 LOG_PATH = DATA_DIR / "kova.log"
+COOKIES_PATH = DATA_DIR / "cookies.txt"
 TEMP_ROOT = Path(tempfile.gettempdir()) / "kova-mobil-tmp"
 
 # Windows'ta hiçbir alt işlemde siyah CMD penceresi açılmaması için:
@@ -233,6 +235,38 @@ def save_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
     return norm
 
 
+
+def get_cookies_file() -> Optional[str]:
+    """Render Secret File (/etc/secrets/cookies.txt), KOVA_COOKIES_B64 veya KOVA_COOKIES degiskeninden cerez dosyasi hazirlar."""
+    secret_file = Path("/etc/secrets/cookies.txt")
+    if secret_file.is_file() and secret_file.stat().st_size > 10:
+        return str(secret_file)
+
+    b64_val = os.environ.get("KOVA_COOKIES_B64", "").strip()
+    raw_val = os.environ.get("KOVA_COOKIES", "").strip()
+    content = ""
+    if b64_val:
+        try:
+            content = base64.b64decode(b64_val).decode("utf-8", errors="replace")
+        except Exception:
+            content = ""
+    elif raw_val:
+        content = raw_val.replace("\r\n", "\n").replace("\\n", "\n")
+
+    if content.strip():
+        ensure_dirs()
+        COOKIES_PATH.write_text(content, encoding="utf-8")
+        try:
+            os.chmod(COOKIES_PATH, 0o600)
+        except Exception:
+            pass
+        return str(COOKIES_PATH)
+
+    if COOKIES_PATH.is_file() and COOKIES_PATH.stat().st_size > 10:
+        return str(COOKIES_PATH)
+    return None
+
+
 def is_valid_url(url: str) -> bool:
     try:
         parsed = urllib.parse.urlparse(url.strip())
@@ -276,6 +310,9 @@ def build_ytdlp_command(
         cmd += ["--ffmpeg-location", str(Path(ffmpeg_bin).parent)]
     if deno_bin:
         cmd += ["--js-runtimes", f"deno:{deno_bin}"]
+    cookies_file = get_cookies_file()
+    if cookies_file:
+        cmd += ["--cookies", cookies_file]
 
     if kind in AUDIO_KINDS:
         cmd += ["-f", "bestaudio/best", "-x", "--audio-format", kind]
@@ -751,6 +788,9 @@ def inspect_url(url: str) -> Dict[str, Any]:
     cmd = [ytdlp_bin, "--dump-single-json", "--flat-playlist", "--no-warnings", "--skip-download", url]
     if engines["deno"]["path"]:
         cmd += ["--js-runtimes", f"deno:{engines['deno']['path']}"]
+    cookies_file = get_cookies_file()
+    if cookies_file:
+        cmd += ["--cookies", cookies_file]
 
     res = subprocess.run(
         cmd,
@@ -899,6 +939,7 @@ class KovaRequestHandler(BaseHTTPRequestHandler):
                     "lanIp": get_lan_ip(),
                     "port": self.manager.port,
                     "isLocal": self._is_direct_local(),
+                    "cookiesConfigured": bool(get_cookies_file()),
                     "engines": detect_engines(),
                 }
             )
