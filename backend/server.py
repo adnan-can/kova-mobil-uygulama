@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-APP_VERSION = "1.2.0"
+APP_VERSION = "2.0.0"
 APP_AUTHOR = "ADNAN YILMAZ"
 DEFAULT_PORT = int(os.environ.get("PORT") or os.environ.get("KOVA_PORT") or "8765")
 BASE_DIR = Path(__file__).resolve().parent
@@ -292,18 +292,12 @@ def build_ytdlp_command(
                 ]
     else:
         if kind == "mp4":
-            if res <= 1080:
-                fmt = (
-                    f"bestvideo[height<={res}][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
-                    f"bestvideo[height<={res}][ext=mp4]+bestaudio[ext=m4a]/"
-                    f"bestvideo[height<={res}]+bestaudio/best[height<={res}]/best"
-                )
-            else:
-                fmt = (
-                    f"bestvideo[height<={res}]+bestaudio[acodec^=mp4a]/"
-                    f"bestvideo[height<={res}]+bestaudio/best[height<={res}]/best"
-                )
-            cmd += ["-f", fmt, "--merge-output-format", "mp4"]
+            fmt = (
+                f"bestvideo[height<={res}][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+                f"bestvideo[height<={res}][ext=mp4]+bestaudio[ext=m4a]/"
+                f"bestvideo[height<={res}]+bestaudio/best[height<={res}]/best"
+            )
+            cmd += ["-f", fmt, "--merge-output-format", "mp4", "--remux-video", "mp4"]
         elif kind == "mkv":
             fmt = f"bestvideo[height<={res}]+bestaudio/best[height<={res}]/best"
             cmd += ["-f", fmt, "--merge-output-format", "mkv"]
@@ -850,6 +844,9 @@ class KovaRequestHandler(BaseHTTPRequestHandler):
 
     def _is_authorized(self) -> bool:
         if self._is_direct_local():
+            return True
+        header_pin = (self.headers.get("X-Kova-Pin") or "").strip()
+        if header_pin and self.manager.verify_pin(header_pin):
             return True
         return self.manager.is_valid_token(self._get_session_cookie())
 
