@@ -1,5 +1,5 @@
 // Kova iOS v5.0 — Ultra Premium Edition
-// Geliştirici: ADNAN YILMAZ
+// Programı Yazan: ADNAN YILMAZ
 // Özellikler:
 // - Aurora cam (glassmorphism) tasarımı, 4 seçilebilir vurgu rengi, Koyu/Açık/Sistem tema
 // - Standart iOS sağa sürükleyerek geri gitme (NavigationStack push + sekmeler arası kenar kaydırma)
@@ -1119,7 +1119,7 @@ struct HomeStudioTab: View {
                                                 } label: {
                                                     HStack(spacing: 10) {
                                                         Image(systemName: isSel ? "checkmark.circle.fill" : "circle")
-                                                            .foregroundStyle(isSel ? vm.accent.primary : .secondary)
+                                                            .foregroundStyle(isSel ? vm.accent.primary : Color.secondary)
                                                         Text("\(entry.index). \(entry.title)").font(.caption).lineLimit(1)
                                                         Spacer()
                                                     }
@@ -1156,7 +1156,7 @@ struct HomeStudioTab: View {
                                         .font(.subheadline.weight(.bold))
                                         .frame(maxWidth: .infinity)
                                         .frame(height: 42)
-                                        .foregroundStyle(vm.group == g ? .white : .secondary)
+                                        .foregroundStyle(vm.group == g ? Color.white : Color.secondary)
                                         .background {
                                             if vm.group == g {
                                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -1182,11 +1182,11 @@ struct HomeStudioTab: View {
                                         VStack(spacing: 4) {
                                             Image(systemName: fmt.icon)
                                                 .font(.system(size: 16, weight: .bold))
-                                                .foregroundStyle(active ? vm.accent.primary : .secondary)
+                                                .foregroundStyle(active ? vm.accent.primary : Color.secondary)
                                             Text(fmt.label).font(.subheadline.weight(.heavy))
                                             Text(fmt.tag)
                                                 .font(.system(size: 10, weight: .semibold))
-                                                .foregroundStyle(active ? vm.accent.secondary : .secondary)
+                                                .foregroundStyle(active ? vm.accent.secondary : Color.secondary)
                                         }
                                         .frame(maxWidth: .infinity)
                                         .frame(height: 70)
@@ -1216,7 +1216,7 @@ struct HomeStudioTab: View {
                                                 .frame(maxWidth: .infinity)
                                                 .frame(height: 36)
                                                 .background(active ? vm.accent.primary : KovaStyle.surface(scheme))
-                                                .foregroundStyle(active ? .white : .primary)
+                                                .foregroundStyle(active ? Color.white : Color.primary)
                                                 .clipShape(Capsule())
                                         }
                                         .buttonStyle(.plain)
@@ -1235,7 +1235,7 @@ struct HomeStudioTab: View {
                                                 .frame(maxWidth: .infinity)
                                                 .frame(height: 36)
                                                 .background(active ? vm.accent.primary : KovaStyle.surface(scheme))
-                                                .foregroundStyle(active ? .white : .primary)
+                                                .foregroundStyle(active ? Color.white : Color.primary)
                                                 .clipShape(Capsule())
                                         }
                                         .buttonStyle(.plain)
@@ -1278,14 +1278,14 @@ struct HomeStudioTab: View {
                                                 Text("Türkçe Altyazı").font(.caption.bold())
                                                     .frame(maxWidth: .infinity).frame(height: 36)
                                                     .background(vm.subTr ? vm.accent.primary : KovaStyle.surface(scheme))
-                                                    .foregroundStyle(vm.subTr ? .white : .primary)
+                                                    .foregroundStyle(vm.subTr ? Color.white : Color.primary)
                                                     .clipShape(RoundedRectangle(cornerRadius: 10))
                                             }.buttonStyle(.plain)
                                             Button { Haptics.light(); vm.subEn.toggle() } label: {
                                                 Text("İngilizce Altyazı").font(.caption.bold())
                                                     .frame(maxWidth: .infinity).frame(height: 36)
                                                     .background(vm.subEn ? vm.accent.primary : KovaStyle.surface(scheme))
-                                                    .foregroundStyle(vm.subEn ? .white : .primary)
+                                                    .foregroundStyle(vm.subEn ? Color.white : Color.primary)
                                                     .clipShape(RoundedRectangle(cornerRadius: 10))
                                             }.buttonStyle(.plain)
                                         }
@@ -1552,7 +1552,7 @@ struct MediaLibraryTab: View {
                                         .font(.caption.weight(.bold))
                                         .padding(.horizontal, 14).frame(height: 34)
                                         .background(filter == f.0 ? vm.accent.primary : KovaStyle.card(scheme))
-                                        .foregroundStyle(filter == f.0 ? .white : .primary)
+                                        .foregroundStyle(filter == f.0 ? Color.white : Color.primary)
                                         .clipShape(Capsule())
                                 }
                                 .buttonStyle(.plain)
@@ -1759,7 +1759,7 @@ struct SettingsHubTab: View {
                             if !vm.bannerMessage.isEmpty {
                                 Text(vm.bannerMessage)
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(vm.bannerIsError ? .red : .green)
+                                    .foregroundStyle(vm.bannerIsError ? Color.red : Color.green)
                             }
                         }
                         .padding(16)
@@ -1780,7 +1780,7 @@ struct SettingsHubTab: View {
                                             .font(.caption.weight(.bold))
                                             .frame(maxWidth: .infinity).frame(height: 38)
                                             .background(vm.themeMode == t.0 ? vm.accent.primary : KovaStyle.surface(scheme))
-                                            .foregroundStyle(vm.themeMode == t.0 ? .white : .primary)
+                                            .foregroundStyle(vm.themeMode == t.0 ? Color.white : Color.primary)
                                             .clipShape(RoundedRectangle(cornerRadius: 11))
                                     }
                                     .buttonStyle(.plain)
@@ -1869,7 +1869,7 @@ struct AboutDetailView: View {
 
                     Text("Kova iOS v5.0")
                         .font(.title2.weight(.heavy))
-                    Text("Geliştirici: ADNAN YILMAZ")
+                    Text("Programı Yazan: ADNAN YILMAZ")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(vm.accent.secondary)
 
