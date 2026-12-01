@@ -1,0 +1,51 @@
+name: Build Kova iOS (.ipa)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: iOS .ipa Derle (ADNAN YILMAZ)
+    runs-on: macos-15
+
+    steps:
+      - name: Depoyu cek
+        uses: actions/checkout@v4
+
+      - name: XcodeGen kur
+        run: brew install xcodegen
+
+      - name: Xcode projesini olustur
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: iOS uygulamasini derle
+        working-directory: ios
+        run: |
+          xcodebuild \
+            -project Kova.xcodeproj \
+            -scheme Kova \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: .ipa paketini olustur
+        working-directory: ios
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Kova.app Payload/
+          zip -r -y Kova-iOS.ipa Payload
+
+      - name: Kova-iOS.ipa dosyasini yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kova-iOS-IPA
+          path: ios/Kova-iOS.ipa
+          if-no-files-found: error
