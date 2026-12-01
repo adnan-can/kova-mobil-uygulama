@@ -1,13 +1,7 @@
-// Kova iOS v5.0 — Ultra Premium Edition
+// Kova iOS v5.1 — Ultra Premium Edition (Hızlı Derleme & Modüler Mimari)
 // Programı Yazan: ADNAN YILMAZ
-// Özellikler:
-// - Aurora cam (glassmorphism) tasarımı, 4 seçilebilir vurgu rengi, Koyu/Açık/Sistem tema
-// - Standart iOS sağa sürükleyerek geri gitme (NavigationStack push + sekmeler arası kenar kaydırma)
-// - Tüm ekranlarda aşağı çekerek yenileme (.refreshable)
-// - 1 dokunuşluk Hızlı Şablonlar (Galeri MP4, Hızlı M4A, 320k MP3, 4K Ultra)
-// - Canlı istatistik paneli, son indirilenler şeridi, otomatik platform algılama, akıllı pano
-// - Detay sayfası & yerleşik AVKit oynatıcı, otomatik Fotoğraflar (Galeri) kaydı
 
+import AVFoundation
 import AVKit
 import Combine
 import Photos
@@ -34,7 +28,7 @@ struct KovaMobilApp: App {
     }
 }
 
-// MARK: - Vurgu Renkleri & Premium Tema
+// MARK: - Vurgu Temaları & Stil
 
 enum AccentTheme: String, CaseIterable, Identifiable {
     case ocean = "ocean"
@@ -101,7 +95,7 @@ enum Haptics {
     static func error() { UINotificationFeedbackGenerator().notificationOccurred(.error) }
 }
 
-// MARK: - Aurora Cam Arka Plan & Kart Modifier
+// MARK: - Aurora Arka Plan & Cam Kart
 
 struct AuroraBackground: View {
     let accent: AccentTheme
@@ -110,13 +104,11 @@ struct AuroraBackground: View {
     var body: some View {
         ZStack {
             KovaStyle.bg(scheme).ignoresSafeArea()
-
             Circle()
                 .fill(accent.primary.opacity(scheme == .dark ? 0.26 : 0.14))
                 .frame(width: 320, height: 320)
                 .blur(radius: 90)
                 .offset(x: -110, y: -260)
-
             Circle()
                 .fill(accent.secondary.opacity(scheme == .dark ? 0.20 : 0.11))
                 .frame(width: 280, height: 280)
@@ -132,22 +124,15 @@ struct GlassCardModifier: ViewModifier {
     var radius: CGFloat = 22
 
     func body(content: Content) -> some View {
-        content
+        let topBorder: Color = scheme == .dark ? Color.white.opacity(0.18) : Color.white
+        let strokeGrad = LinearGradient(
+            colors: [topBorder, KovaStyle.border(scheme)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        return content
             .background(KovaStyle.card(scheme))
-            .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .stroke(
-                        LinearGradient(
-                            colors: [
-                                scheme == .dark ? Color.white.opacity(0.18) : Color.white,
-                                KovaStyle.border(scheme)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-            )
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(strokeGrad, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.06), radius: 14, y: 6)
     }
@@ -158,7 +143,6 @@ extension View {
         modifier(GlassCardModifier(radius: radius))
     }
 
-    /// Ekranın sol kenarından sağa sürükleyince önceki sekmeye / ana ekrana dönme hareketi
     func edgeSwipeBack(action: @escaping () -> Void) -> some View {
         simultaneousGesture(
             DragGesture(minimumDistance: 24, coordinateSpace: .global)
@@ -191,6 +175,34 @@ struct FormatOption: Identifiable {
     let desc: String
 }
 
+struct ResOption: Identifiable {
+    let id: Int
+    let label: String
+}
+
+struct SimpleOption: Identifiable {
+    let id: String
+    let label: String
+}
+
+struct PlatformBadge: Identifiable {
+    let id: String
+    let icon: String
+    let color: Color
+}
+
+struct QuickPreset: Identifiable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let icon: String
+    let color: Color
+    let group: MediaGroup
+    let kind: String
+    let res: Int
+    let bitrate: Int
+}
+
 let VIDEO_FORMATS: [FormatOption] = [
     FormatOption(id: "mp4", label: "MP4", tag: "Galeri", icon: "photo.tv", desc: "iPhone Fotoğraflar ile %100 uyumlu H.264/AAC video."),
     FormatOption(id: "mkv", label: "MKV", tag: "En İyi", icon: "sparkles.tv", desc: "Dönüştürmesiz en yüksek görüntü ve ses kalitesi."),
@@ -205,17 +217,34 @@ let AUDIO_FORMATS: [FormatOption] = [
     FormatOption(id: "wav", label: "WAV", tag: "Stüdyo", icon: "dial.high.fill", desc: "Sıkıştırmasız ham stüdyo sesi.")
 ]
 
-struct QuickPreset: Identifiable {
-    let id: String
-    let title: String
-    let subtitle: String
-    let icon: String
-    let color: Color
-    let group: MediaGroup
-    let kind: String
-    let res: Int
-    let bitrate: Int
-}
+let RES_OPTIONS: [ResOption] = [
+    ResOption(id: 2160, label: "4K"),
+    ResOption(id: 1440, label: "2K"),
+    ResOption(id: 1080, label: "1080p"),
+    ResOption(id: 720, label: "720p"),
+    ResOption(id: 480, label: "480p")
+]
+
+let FILTER_OPTIONS: [SimpleOption] = [
+    SimpleOption(id: "all", label: "Tümü"),
+    SimpleOption(id: "video", label: "Videolar"),
+    SimpleOption(id: "audio", label: "Müzikler")
+]
+
+let THEME_OPTIONS: [SimpleOption] = [
+    SimpleOption(id: "dark", label: "Koyu"),
+    SimpleOption(id: "light", label: "Açık"),
+    SimpleOption(id: "system", label: "Sistem")
+]
+
+let PLATFORM_BADGES: [PlatformBadge] = [
+    PlatformBadge(id: "YouTube", icon: "play.rectangle.fill", color: .red),
+    PlatformBadge(id: "Instagram", icon: "camera.fill", color: .pink),
+    PlatformBadge(id: "TikTok", icon: "music.note.tv.fill", color: .cyan),
+    PlatformBadge(id: "X", icon: "bubble.left.fill", color: .blue),
+    PlatformBadge(id: "SoundCloud", icon: "cloud.fill", color: .orange),
+    PlatformBadge(id: "1000+ Site", icon: "globe", color: .purple)
+]
 
 let QUICK_PRESETS: [QuickPreset] = [
     QuickPreset(id: "galeri", title: "Galeri MP4", subtitle: "1080p • Hızlı", icon: "photo.fill.on.rectangle.fill", color: .blue, group: .video, kind: "mp4", res: 1080, bitrate: 320),
@@ -376,9 +405,7 @@ final class KovaViewModel: ObservableObject {
         return URLSession(configuration: cfg)
     }()
 
-    var accent: AccentTheme {
-        AccentTheme(rawValue: accentRaw) ?? .ocean
-    }
+    var accent: AccentTheme { AccentTheme(rawValue: accentRaw) ?? .ocean }
 
     var normalizedServerURL: String {
         var s = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -397,6 +424,10 @@ final class KovaViewModel: ObservableObject {
 
     var activeJobCount: Int {
         jobs.filter { ["queued", "downloading", "converting", "ready"].contains($0.status) }.count
+    }
+
+    var completedJobCount: Int {
+        jobs.filter { $0.status == "downloaded" || savedToPhotosIds.contains($0.id) }.count
     }
 
     var videoCount: Int { localLibrary.filter { $0.isVideo }.count }
@@ -785,15 +816,16 @@ struct StatusBadgeButton: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let dotColor: Color = vm.isConnected ? Color.green : Color.orange
         Button {
             Haptics.light()
             Task { await vm.testConnection() }
         } label: {
             HStack(spacing: 6) {
                 Circle()
-                    .fill(vm.isConnected ? Color.green : Color.orange)
+                    .fill(dotColor)
                     .frame(width: 8, height: 8)
-                    .shadow(color: (vm.isConnected ? Color.green : Color.orange).opacity(0.8), radius: 4)
+                    .shadow(color: dotColor.opacity(0.8), radius: 4)
                 Text(vm.connectionText)
                     .font(.caption.weight(.bold))
             }
@@ -824,7 +856,7 @@ struct StatMiniCard: View {
                 .minimumScaleFactor(0.75)
             Text(label)
                 .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
@@ -832,20 +864,12 @@ struct StatMiniCard: View {
     }
 }
 
-// MARK: - Sekme 1: Ultra Premium Stüdyo (Ana Ekran)
+// MARK: - Sekme 1: Ultra Premium Stüdyo (Modüler Alt Görünümler)
 
 struct HomeStudioTab: View {
     @ObservedObject var vm: KovaViewModel
     @Environment(\.colorScheme) private var scheme
     @Namespace private var segNS
-
-    private var currentFormats: [FormatOption] {
-        vm.group == .video ? VIDEO_FORMATS : AUDIO_FORMATS
-    }
-
-    private var activeFormatDesc: String {
-        currentFormats.first(where: { $0.id == vm.kind })?.desc ?? ""
-    }
 
     var body: some View {
         NavigationStack {
@@ -854,529 +878,15 @@ struct HomeStudioTab: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 16) {
-                        // HERO BAŞLIK & CANLI İSTATİSTİK PANELİ
-                        VStack(spacing: 12) {
-                            HStack(spacing: 12) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                        .fill(vm.accent.gradient)
-                                        .frame(width: 50, height: 50)
-                                        .shadow(color: vm.accent.primary.opacity(0.45), radius: 12, y: 5)
-                                    Image(systemName: "arrow.down.to.line.compact")
-                                        .font(.system(size: 22, weight: .bold))
-                                        .foregroundStyle(.white)
-                                }
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 6) {
-                                        Text("Kova Stüdyo")
-                                            .font(.title3.weight(.heavy))
-                                        Text("v5.0")
-                                            .font(.system(size: 10, weight: .black))
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 2)
-                                            .background(vm.accent.primary.opacity(0.2))
-                                            .foregroundStyle(vm.accent.primary)
-                                            .clipShape(Capsule())
-                                    }
-                                    Text("Programı Yazan: ADNAN YILMAZ")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                            }
-
-                            HStack(spacing: 10) {
-                                StatMiniCard(icon: "film.stack.fill", value: "\(vm.videoCount)", label: "Video", tint: vm.accent.primary)
-                                StatMiniCard(icon: "music.note.list", value: "\(vm.audioCount)", label: "Müzik", tint: vm.accent.secondary)
-                                StatMiniCard(icon: "internaldrive.fill", value: vm.totalLibrarySize, label: "Kütüphane", tint: .green)
-                            }
-                        }
-
-                        if vm.normalizedServerURL.isEmpty {
-                            Button { vm.switchTab(to: 3) } label: {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                                    Text("Başlamak için Ayarlar'dan sunucu adresini gir")
-                                        .font(.footnote.weight(.bold))
-                                    Spacer()
-                                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
-                                }
-                                .padding(14)
-                                .background(Color.orange.opacity(0.15))
-                                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.orange.opacity(0.38)))
-                                .clipShape(RoundedRectangle(cornerRadius: 16))
-                            }
-                            .buttonStyle(.plain)
-                        }
-
-                        // AKILLI PANO ÇUBUĞU
-                        if let clip = vm.detectedClipboardURL {
-                            Button {
-                                Haptics.light()
-                                withAnimation(.spring(response: 0.3)) {
-                                    vm.mediaURL = clip
-                                    vm.detectedClipboardURL = nil
-                                }
-                            } label: {
-                                HStack(spacing: 12) {
-                                    ZStack {
-                                        Circle().fill(vm.accent.secondary.opacity(0.2)).frame(width: 38, height: 38)
-                                        Image(systemName: "doc.on.clipboard.fill").foregroundStyle(vm.accent.secondary)
-                                    }
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Panoda bağlantı hazır — Yapıştırmak için dokun")
-                                            .font(.caption.weight(.bold))
-                                        Text(clip).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                                    }
-                                    Spacer()
-                                }
-                                .padding(12)
-                                .glassCard(radius: 16)
-                            }
-                            .buttonStyle(.plain)
-                        }
-
-                        // HIZLI ŞABLONLAR (1 DOKUNUŞLA AYAR)
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Hızlı Şablonlar")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 4)
-
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 10) {
-                                    ForEach(QUICK_PRESETS) { preset in
-                                        let selected = (vm.kind == preset.kind && vm.group == preset.group && (preset.group == .audio || vm.resolution == preset.res))
-                                        Button {
-                                            vm.applyPreset(preset)
-                                        } label: {
-                                            HStack(spacing: 9) {
-                                                ZStack {
-                                                    RoundedRectangle(cornerRadius: 10)
-                                                        .fill(preset.color.opacity(0.2))
-                                                        .frame(width: 34, height: 34)
-                                                    Image(systemName: preset.icon)
-                                                        .font(.system(size: 15, weight: .bold))
-                                                        .foregroundStyle(preset.color)
-                                                }
-                                                VStack(alignment: .leading, spacing: 1) {
-                                                    Text(preset.title).font(.caption.weight(.bold))
-                                                    Text(preset.subtitle).font(.system(size: 10)).foregroundStyle(.secondary)
-                                                }
-                                            }
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 9)
-                                            .background(selected ? vm.accent.primary.opacity(0.20) : KovaStyle.card(scheme))
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 15)
-                                                    .stroke(selected ? vm.accent.primary : KovaStyle.border(scheme), lineWidth: selected ? 1.6 : 1)
-                                            )
-                                            .clipShape(RoundedRectangle(cornerRadius: 15))
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-                        }
-
-                        // SPOTLIGHT BAĞLANTI KARTI
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack {
-                                Label("Bağlantı Yapıştır", systemImage: "link.badge.plus")
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                if let plat = DetectedPlatform.detect(from: vm.mediaURL) {
-                                    Label(plat.name, systemImage: plat.icon)
-                                        .font(.caption2.bold())
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 3)
-                                        .background(plat.color.opacity(0.18))
-                                        .foregroundStyle(plat.color)
-                                        .clipShape(Capsule())
-                                }
-                            }
-
-                            HStack(spacing: 8) {
-                                HStack(spacing: 8) {
-                                    TextField("YouTube, Instagram, TikTok, X...", text: $vm.mediaURL)
-                                        .textInputAutocapitalization(.never)
-                                        .autocorrectionDisabled()
-                                        .keyboardType(.URL)
-                                    if !vm.mediaURL.isEmpty {
-                                        Button {
-                                            vm.mediaURL = ""
-                                            vm.preview = nil
-                                        } label: {
-                                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                                .padding(.horizontal, 14)
-                                .frame(height: 52)
-                                .background(KovaStyle.surface(scheme))
-                                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-
-                                Button {
-                                    Haptics.light()
-                                    if let s = UIPasteboard.general.string {
-                                        vm.mediaURL = s.trimmingCharacters(in: .whitespacesAndNewlines)
-                                        vm.detectedClipboardURL = nil
-                                    }
-                                } label: {
-                                    Image(systemName: "doc.on.clipboard")
-                                        .font(.system(size: 18, weight: .bold))
-                                        .frame(width: 52, height: 52)
-                                        .background(KovaStyle.surface(scheme))
-                                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                                }
-                            }
-
-                            HStack(spacing: 10) {
-                                Button { Task { await vm.inspectMedia() } } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "eye.fill")
-                                        Text(vm.isInspecting ? "Bakılıyor..." : "Önizle")
-                                    }
-                                    .font(.subheadline.weight(.bold))
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 52)
-                                    .background(KovaStyle.surface(scheme))
-                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                }
-                                .disabled(vm.isInspecting)
-
-                                Button { Task { await vm.startDownload() } } label: {
-                                    HStack(spacing: 8) {
-                                        if vm.isBusy {
-                                            ProgressView().tint(.white)
-                                        } else {
-                                            Image(systemName: "arrow.down.circle.fill").font(.system(size: 20))
-                                        }
-                                        Text(vm.isBusy ? "Başlıyor..." : "Hemen İndir")
-                                    }
-                                    .font(.subheadline.weight(.heavy))
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 52)
-                                    .background(vm.accent.gradient)
-                                    .foregroundStyle(.white)
-                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                    .shadow(color: vm.accent.primary.opacity(0.4), radius: 14, y: 6)
-                                }
-                                .disabled(vm.isBusy)
-                            }
-
-                            if !vm.bannerMessage.isEmpty {
-                                HStack(spacing: 8) {
-                                    Image(systemName: vm.bannerIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                                    Text(vm.bannerMessage).font(.footnote.weight(.semibold))
-                                }
-                                .foregroundStyle(vm.bannerIsError ? Color.red : Color.green)
-                                .padding(11)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background((vm.bannerIsError ? Color.red : Color.green).opacity(0.14))
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                            }
-                        }
-                        .padding(16)
-                        .glassCard(radius: 24)
-
-                        // ÖNİZLEME & OYNATMA LİSTESİ
-                        if let p = vm.preview {
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack {
-                                    Text(p.isPlaylist == true ? "Oynatma Listesi (\(p.count ?? 0))" : (p.license ?? "Önizleme"))
-                                        .font(.caption2.bold())
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 4)
-                                        .background(vm.accent.secondary.opacity(0.18))
-                                        .foregroundStyle(vm.accent.secondary)
-                                        .clipShape(Capsule())
-                                    Spacer()
-                                    Button("Kapat") { withAnimation { vm.preview = nil } }
-                                        .font(.caption.bold()).foregroundStyle(.secondary)
-                                }
-                                Text(p.title ?? "Medya").font(.subheadline.bold())
-                                if let up = p.uploader, !up.isEmpty {
-                                    Text(up).font(.caption).foregroundStyle(.secondary)
-                                }
-                                if p.isPlaylist == true, let entries = p.entries {
-                                    HStack {
-                                        Text("\(vm.selectedPlaylistIds.count) / \(entries.count) seçili")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                        Spacer()
-                                        Button("Tümü") { vm.selectedPlaylistIds = Set(entries.map { $0.id }) }.font(.caption.bold())
-                                        Button("Temizle") { vm.selectedPlaylistIds.removeAll() }.font(.caption.bold()).foregroundStyle(.secondary)
-                                    }
-                                    ScrollView {
-                                        VStack(spacing: 6) {
-                                            ForEach(entries) { entry in
-                                                let isSel = vm.selectedPlaylistIds.contains(entry.id)
-                                                Button {
-                                                    Haptics.light()
-                                                    if isSel { vm.selectedPlaylistIds.remove(entry.id) }
-                                                    else { vm.selectedPlaylistIds.insert(entry.id) }
-                                                } label: {
-                                                    HStack(spacing: 10) {
-                                                        Image(systemName: isSel ? "checkmark.circle.fill" : "circle")
-                                                            .foregroundStyle(isSel ? vm.accent.primary : Color.secondary)
-                                                        Text("\(entry.index). \(entry.title)").font(.caption).lineLimit(1)
-                                                        Spacer()
-                                                    }
-                                                    .padding(9)
-                                                    .background(KovaStyle.surface(scheme))
-                                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                                                }
-                                                .buttonStyle(.plain)
-                                            }
-                                        }
-                                    }
-                                    .frame(maxHeight: 180)
-                                }
-                            }
-                            .padding(16)
-                            .glassCard(radius: 22)
-                        }
-
-                        // BİÇİM & KALİTE STÜDYOSU
-                        VStack(alignment: .leading, spacing: 14) {
-                            HStack(spacing: 0) {
-                                ForEach(MediaGroup.allCases, id: \.self) { g in
-                                    Button {
-                                        Haptics.light()
-                                        withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
-                                            vm.group = g
-                                            vm.kind = (g == .video ? "mp4" : "m4a")
-                                        }
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Image(systemName: g.icon)
-                                            Text(g.rawValue)
-                                        }
-                                        .font(.subheadline.weight(.bold))
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 42)
-                                        .foregroundStyle(vm.group == g ? Color.white : Color.secondary)
-                                        .background {
-                                            if vm.group == g {
-                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                    .fill(vm.accent.gradient)
-                                                    .matchedGeometryEffect(id: "HOME_SEG", in: segNS)
-                                            }
-                                        }
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(4)
-                            .background(KovaStyle.surface(scheme))
-                            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-
-                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
-                                ForEach(currentFormats) { fmt in
-                                    let active = vm.kind == fmt.id
-                                    Button {
-                                        Haptics.light()
-                                        withAnimation(.easeInOut(duration: 0.16)) { vm.kind = fmt.id }
-                                    } label: {
-                                        VStack(spacing: 4) {
-                                            Image(systemName: fmt.icon)
-                                                .font(.system(size: 16, weight: .bold))
-                                                .foregroundStyle(active ? vm.accent.primary : Color.secondary)
-                                            Text(fmt.label).font(.subheadline.weight(.heavy))
-                                            Text(fmt.tag)
-                                                .font(.system(size: 10, weight: .semibold))
-                                                .foregroundStyle(active ? vm.accent.secondary : Color.secondary)
-                                        }
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 70)
-                                        .background(active ? vm.accent.primary.opacity(0.18) : KovaStyle.surface(scheme))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 15)
-                                                .stroke(active ? vm.accent.primary : Color.clear, lineWidth: 1.8)
-                                        )
-                                        .clipShape(RoundedRectangle(cornerRadius: 15))
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-
-                            Text(activeFormatDesc).font(.caption).foregroundStyle(.secondary)
-
-                            if vm.group == .video {
-                                HStack(spacing: 6) {
-                                    ForEach([(2160, "4K"), (1440, "2K"), (1080, "1080p"), (720, "720p"), (480, "480p")], id: \.0) { item in
-                                        let active = vm.resolution == item.0
-                                        Button {
-                                            Haptics.light()
-                                            vm.resolution = item.0
-                                        } label: {
-                                            Text(item.1)
-                                                .font(.caption.weight(.bold))
-                                                .frame(maxWidth: .infinity)
-                                                .frame(height: 36)
-                                                .background(active ? vm.accent.primary : KovaStyle.surface(scheme))
-                                                .foregroundStyle(active ? Color.white : Color.primary)
-                                                .clipShape(Capsule())
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            } else if vm.kind == "mp3" {
-                                HStack(spacing: 6) {
-                                    ForEach([320, 256, 192, 128], id: \.self) { b in
-                                        let active = vm.bitrate == b
-                                        Button {
-                                            Haptics.light()
-                                            vm.bitrate = b
-                                        } label: {
-                                            Text("\(b)k")
-                                                .font(.caption.weight(.bold))
-                                                .frame(maxWidth: .infinity)
-                                                .frame(height: 36)
-                                                .background(active ? vm.accent.primary : KovaStyle.surface(scheme))
-                                                .foregroundStyle(active ? Color.white : Color.primary)
-                                                .clipShape(Capsule())
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-
-                            Divider().overlay(KovaStyle.border(scheme))
-
-                            Toggle(isOn: $vm.autoSaveGallery) {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "photo.on.rectangle.angled").foregroundStyle(vm.accent.secondary)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Otomatik Fotoğraflara Kaydet").font(.subheadline.weight(.semibold))
-                                        Text("MP4 videolar doğrudan Galeriye eklenir").font(.caption2).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                            .tint(vm.accent.primary)
-
-                            Button {
-                                Haptics.light()
-                                withAnimation(.spring(response: 0.3)) { vm.showAdvanced.toggle() }
-                            } label: {
-                                HStack {
-                                    Label("Gelişmiş Seçenekler (Altyazı, Kapak)", systemImage: "slider.horizontal.3")
-                                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                                    Spacer()
-                                    Image(systemName: vm.showAdvanced ? "chevron.up" : "chevron.down")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            .buttonStyle(.plain)
-
-                            if vm.showAdvanced {
-                                VStack(spacing: 10) {
-                                    if vm.group == .video {
-                                        HStack(spacing: 8) {
-                                            Button { Haptics.light(); vm.subTr.toggle() } label: {
-                                                Text("Türkçe Altyazı").font(.caption.bold())
-                                                    .frame(maxWidth: .infinity).frame(height: 36)
-                                                    .background(vm.subTr ? vm.accent.primary : KovaStyle.surface(scheme))
-                                                    .foregroundStyle(vm.subTr ? Color.white : Color.primary)
-                                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                                            }.buttonStyle(.plain)
-                                            Button { Haptics.light(); vm.subEn.toggle() } label: {
-                                                Text("İngilizce Altyazı").font(.caption.bold())
-                                                    .frame(maxWidth: .infinity).frame(height: 36)
-                                                    .background(vm.subEn ? vm.accent.primary : KovaStyle.surface(scheme))
-                                                    .foregroundStyle(vm.subEn ? Color.white : Color.primary)
-                                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                                            }.buttonStyle(.plain)
-                                        }
-                                    }
-                                    if vm.kind != "wav" && vm.kind != "webm" && vm.kind != "mp4" {
-                                        Toggle("Kapak resmi göm", isOn: $vm.embedCover).font(.footnote).tint(vm.accent.primary)
-                                    }
-                                    if vm.group == .audio && vm.embedCover && vm.kind != "wav" {
-                                        Toggle("Kare kapak kırp (1:1)", isOn: $vm.squareCover).font(.footnote).tint(vm.accent.primary)
-                                    }
-                                    if vm.group == .audio {
-                                        Toggle("Sanatçı ve şarkıyı ayır", isOn: $vm.splitArtistTitle).font(.footnote).tint(vm.accent.primary)
-                                    }
-                                }
-                            }
-                        }
-                        .padding(16)
-                        .glassCard(radius: 24)
-
-                        // SON İNDİRİLENLER HIZLI ŞERİDİ (ANA EKRANI DOLU DOLU YAPAR)
-                        if !vm.localLibrary.isEmpty {
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack {
-                                    Text("Son İndirilenler")
-                                        .font(.subheadline.weight(.bold))
-                                    Spacer()
-                                    Button("Tümünü Gör") { vm.switchTab(to: 2) }
-                                        .font(.caption.weight(.bold))
-                                        .foregroundStyle(vm.accent.primary)
-                                }
-                                .padding(.horizontal, 4)
-
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack(spacing: 10) {
-                                        ForEach(vm.localLibrary.prefix(6)) { item in
-                                            NavigationLink(destination: MediaDetailView(item: item, vm: vm)) {
-                                                VStack(alignment: .leading, spacing: 8) {
-                                                    ZStack {
-                                                        RoundedRectangle(cornerRadius: 12)
-                                                            .fill(item.isVideo ? vm.accent.primary.opacity(0.22) : vm.accent.secondary.opacity(0.22))
-                                                            .frame(width: 126, height: 68)
-                                                        Image(systemName: item.isVideo ? "play.circle.fill" : "music.note")
-                                                            .font(.system(size: 26))
-                                                            .foregroundStyle(item.isVideo ? vm.accent.primary : vm.accent.secondary)
-                                                    }
-                                                    Text(item.name)
-                                                        .font(.caption.weight(.bold))
-                                                        .lineLimit(1)
-                                                        .frame(width: 126, alignment: .leading)
-                                                    Text("\(item.ext.uppercased()) • \(item.formattedSize)")
-                                                        .font(.system(size: 10))
-                                                        .foregroundStyle(.secondary)
-                                                }
-                                                .padding(10)
-                                                .glassCard(radius: 16)
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // DESTEKLENEN PLATFORMLAR ŞERİDİ
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Desteklenen Popüler Platformlar")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 4)
-
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach([
-                                        ("YouTube", "play.rectangle.fill", Color.red),
-                                        ("Instagram", "camera.fill", Color.pink),
-                                        ("TikTok", "music.note.tv.fill", Color.cyan),
-                                        ("X", "bubble.left.fill", Color.blue),
-                                        ("SoundCloud", "cloud.fill", Color.orange),
-                                        ("1000+ Site", "globe", Color.purple)
-                                    ], id: \.0) { p in
-                                        Label(p.0, systemImage: p.1)
-                                            .font(.caption2.weight(.bold))
-                                            .padding(.horizontal, 11)
-                                            .padding(.vertical, 7)
-                                            .background(p.2.opacity(0.14))
-                                            .foregroundStyle(p.2)
-                                            .clipShape(Capsule())
-                                    }
-                                }
-                            }
-                        }
+                        heroHeaderCard
+                        if vm.normalizedServerURL.isEmpty { serverWarningBanner }
+                        if let clip = vm.detectedClipboardURL { clipboardBanner(clip) }
+                        presetsSection
+                        linkInputCard
+                        if let p = vm.preview { previewCard(p) }
+                        formatStudioCard
+                        if !vm.localLibrary.isEmpty { recentDownloadsSection }
+                        platformsStrip
                     }
                     .padding(16)
                 }
@@ -1388,13 +898,560 @@ struct HomeStudioTab: View {
             }
         }
     }
+
+    private var heroHeaderCard: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .fill(vm.accent.gradient)
+                        .frame(width: 50, height: 50)
+                        .shadow(color: vm.accent.primary.opacity(0.45), radius: 12, y: 5)
+                    Image(systemName: "arrow.down.to.line.compact")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(Color.white)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text("Kova Stüdyo").font(.title3.weight(.heavy))
+                        Text("v5.1")
+                            .font(.system(size: 10, weight: .black))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(vm.accent.primary.opacity(0.2))
+                            .foregroundStyle(vm.accent.primary)
+                            .clipShape(Capsule())
+                    }
+                    Text("Programı Yazan: ADNAN YILMAZ")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.secondary)
+                }
+                Spacer()
+            }
+
+            HStack(spacing: 10) {
+                StatMiniCard(icon: "film.stack.fill", value: "\(vm.videoCount)", label: "Video", tint: vm.accent.primary)
+                StatMiniCard(icon: "music.note.list", value: "\(vm.audioCount)", label: "Müzik", tint: vm.accent.secondary)
+                StatMiniCard(icon: "internaldrive.fill", value: vm.totalLibrarySize, label: "Kütüphane", tint: Color.green)
+            }
+        }
+    }
+
+    private var serverWarningBanner: some View {
+        Button { vm.switchTab(to: 3) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.orange)
+                Text("Başlamak için Ayarlar'dan sunucu adresini gir").font(.footnote.weight(.bold))
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.secondary)
+            }
+            .padding(14)
+            .background(Color.orange.opacity(0.15))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.orange.opacity(0.38)))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func clipboardBanner(_ clip: String) -> some View {
+        Button {
+            Haptics.light()
+            withAnimation(.spring(response: 0.3)) {
+                vm.mediaURL = clip
+                vm.detectedClipboardURL = nil
+            }
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle().fill(vm.accent.secondary.opacity(0.2)).frame(width: 38, height: 38)
+                    Image(systemName: "doc.on.clipboard.fill").foregroundStyle(vm.accent.secondary)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Panoda bağlantı hazır — Yapıştırmak için dokun").font(.caption.weight(.bold))
+                    Text(clip).font(.caption2).foregroundStyle(Color.secondary).lineLimit(1)
+                }
+                Spacer()
+            }
+            .padding(12)
+            .glassCard(radius: 16)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var presetsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Hızlı Şablonlar")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Color.secondary)
+                .padding(.horizontal, 4)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(QUICK_PRESETS) { preset in
+                        presetButton(preset)
+                    }
+                }
+            }
+        }
+    }
+
+    private func presetButton(_ preset: QuickPreset) -> some View {
+        let selected = (vm.kind == preset.kind && vm.group == preset.group && (preset.group == .audio || vm.resolution == preset.res))
+        return Button {
+            vm.applyPreset(preset)
+        } label: {
+            HStack(spacing: 9) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(preset.color.opacity(0.2))
+                        .frame(width: 34, height: 34)
+                    Image(systemName: preset.icon)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(preset.color)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(preset.title).font(.caption.weight(.bold))
+                    Text(preset.subtitle).font(.system(size: 10)).foregroundStyle(Color.secondary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(selected ? vm.accent.primary.opacity(0.20) : KovaStyle.card(scheme))
+            .overlay(
+                RoundedRectangle(cornerRadius: 15)
+                    .stroke(selected ? vm.accent.primary : KovaStyle.border(scheme), lineWidth: selected ? 1.6 : 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 15))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var linkInputCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("Bağlantı Yapıştır", systemImage: "link.badge.plus")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Color.secondary)
+                Spacer()
+                if let plat = DetectedPlatform.detect(from: vm.mediaURL) {
+                    Label(plat.name, systemImage: plat.icon)
+                        .font(.caption2.bold())
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .background(plat.color.opacity(0.18))
+                        .foregroundStyle(plat.color)
+                        .clipShape(Capsule())
+                }
+            }
+
+            HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    TextField("YouTube, Instagram, TikTok, X...", text: $vm.mediaURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                    if !vm.mediaURL.isEmpty {
+                        Button {
+                            vm.mediaURL = ""
+                            vm.preview = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(Color.secondary)
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 52)
+                .background(KovaStyle.surface(scheme))
+                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+
+                Button {
+                    Haptics.light()
+                    if let s = UIPasteboard.general.string {
+                        vm.mediaURL = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                        vm.detectedClipboardURL = nil
+                    }
+                } label: {
+                    Image(systemName: "doc.on.clipboard")
+                        .font(.system(size: 18, weight: .bold))
+                        .frame(width: 52, height: 52)
+                        .background(KovaStyle.surface(scheme))
+                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                }
+            }
+
+            HStack(spacing: 10) {
+                Button { Task { await vm.inspectMedia() } } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "eye.fill")
+                        Text(vm.isInspecting ? "Bakılıyor..." : "Önizle")
+                    }
+                    .font(.subheadline.weight(.bold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(KovaStyle.surface(scheme))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .disabled(vm.isInspecting)
+
+                Button { Task { await vm.startDownload() } } label: {
+                    HStack(spacing: 8) {
+                        if vm.isBusy {
+                            ProgressView().tint(Color.white)
+                        } else {
+                            Image(systemName: "arrow.down.circle.fill").font(.system(size: 20))
+                        }
+                        Text(vm.isBusy ? "Başlıyor..." : "Hemen İndir")
+                    }
+                    .font(.subheadline.weight(.heavy))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(vm.accent.gradient)
+                    .foregroundStyle(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .shadow(color: vm.accent.primary.opacity(0.4), radius: 14, y: 6)
+                }
+                .disabled(vm.isBusy)
+            }
+
+            if !vm.bannerMessage.isEmpty {
+                let bannerTint: Color = vm.bannerIsError ? Color.red : Color.green
+                HStack(spacing: 8) {
+                    Image(systemName: vm.bannerIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    Text(vm.bannerMessage).font(.footnote.weight(.semibold))
+                }
+                .foregroundStyle(bannerTint)
+                .padding(11)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(bannerTint.opacity(0.14))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .padding(16)
+        .glassCard(radius: 24)
+    }
+
+    private func previewCard(_ p: InspectResponse) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(p.isPlaylist == true ? "Oynatma Listesi (\(p.count ?? 0))" : (p.license ?? "Önizleme"))
+                    .font(.caption2.bold())
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(vm.accent.secondary.opacity(0.18))
+                    .foregroundStyle(vm.accent.secondary)
+                    .clipShape(Capsule())
+                Spacer()
+                Button("Kapat") { withAnimation { vm.preview = nil } }
+                    .font(.caption.bold())
+                    .foregroundStyle(Color.secondary)
+            }
+            Text(p.title ?? "Medya").font(.subheadline.bold())
+            if let up = p.uploader, !up.isEmpty {
+                Text(up).font(.caption).foregroundStyle(Color.secondary)
+            }
+            if p.isPlaylist == true, let entries = p.entries {
+                playlistSelectionView(entries)
+            }
+        }
+        .padding(16)
+        .glassCard(radius: 22)
+    }
+
+    private func playlistSelectionView(_ entries: [PlaylistEntry]) -> some View {
+        VStack(spacing: 8) {
+            HStack {
+                Text("\(vm.selectedPlaylistIds.count) / \(entries.count) seçili")
+                    .font(.caption).foregroundStyle(Color.secondary)
+                Spacer()
+                Button("Tümü") { vm.selectedPlaylistIds = Set(entries.map { $0.id }) }.font(.caption.bold())
+                Button("Temizle") { vm.selectedPlaylistIds.removeAll() }.font(.caption.bold()).foregroundStyle(Color.secondary)
+            }
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(entries) { entry in
+                        let isSel = vm.selectedPlaylistIds.contains(entry.id)
+                        Button {
+                            Haptics.light()
+                            if isSel { vm.selectedPlaylistIds.remove(entry.id) }
+                            else { vm.selectedPlaylistIds.insert(entry.id) }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: isSel ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(isSel ? vm.accent.primary : Color.secondary)
+                                Text("\(entry.index). \(entry.title)").font(.caption).lineLimit(1)
+                                Spacer()
+                            }
+                            .padding(9)
+                            .background(KovaStyle.surface(scheme))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(maxHeight: 180)
+        }
+    }
+
+    private var formatStudioCard: some View {
+        let formats = vm.group == .video ? VIDEO_FORMATS : AUDIO_FORMATS
+        let activeDesc = formats.first(where: { $0.id == vm.kind })?.desc ?? ""
+        return VStack(alignment: .leading, spacing: 14) {
+            mediaGroupSwitcher
+            formatGrid(formats)
+            Text(activeDesc).font(.caption).foregroundStyle(Color.secondary)
+            if vm.group == .video { resolutionBar }
+            else if vm.kind == "mp3" { bitrateBar }
+            Divider().overlay(KovaStyle.border(scheme))
+            autoGalleryToggle
+            advancedToggleSection
+        }
+        .padding(16)
+        .glassCard(radius: 24)
+    }
+
+    private var mediaGroupSwitcher: some View {
+        HStack(spacing: 0) {
+            ForEach(MediaGroup.allCases, id: \.self) { g in
+                let isSelected = (vm.group == g)
+                Button {
+                    Haptics.light()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                        vm.group = g
+                        vm.kind = (g == .video ? "mp4" : "m4a")
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: g.icon)
+                        Text(g.rawValue)
+                    }
+                    .font(.subheadline.weight(.bold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 42)
+                    .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                    .background {
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(vm.accent.gradient)
+                                .matchedGeometryEffect(id: "HOME_SEG", in: segNS)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .background(KovaStyle.surface(scheme))
+        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+    }
+
+    private func formatGrid(_ formats: [FormatOption]) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
+            ForEach(formats) { fmt in
+                let active = (vm.kind == fmt.id)
+                Button {
+                    Haptics.light()
+                    withAnimation(.easeInOut(duration: 0.16)) { vm.kind = fmt.id }
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: fmt.icon)
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(active ? vm.accent.primary : Color.secondary)
+                        Text(fmt.label).font(.subheadline.weight(.heavy))
+                        Text(fmt.tag)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(active ? vm.accent.secondary : Color.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 70)
+                    .background(active ? vm.accent.primary.opacity(0.18) : KovaStyle.surface(scheme))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 15)
+                            .stroke(active ? vm.accent.primary : Color.clear, lineWidth: 1.8)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 15))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var resolutionBar: some View {
+        HStack(spacing: 6) {
+            ForEach(RES_OPTIONS) { item in
+                let active = (vm.resolution == item.id)
+                Button {
+                    Haptics.light()
+                    vm.resolution = item.id
+                } label: {
+                    Text(item.label)
+                        .font(.caption.weight(.bold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .background(active ? vm.accent.primary : KovaStyle.surface(scheme))
+                        .foregroundStyle(active ? Color.white : Color.primary)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var bitrateBar: some View {
+        HStack(spacing: 6) {
+            ForEach([320, 256, 192, 128], id: \.self) { b in
+                let active = (vm.bitrate == b)
+                Button {
+                    Haptics.light()
+                    vm.bitrate = b
+                } label: {
+                    Text("\(b)k")
+                        .font(.caption.weight(.bold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .background(active ? vm.accent.primary : KovaStyle.surface(scheme))
+                        .foregroundStyle(active ? Color.white : Color.primary)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var autoGalleryToggle: some View {
+        Toggle(isOn: $vm.autoSaveGallery) {
+            HStack(spacing: 10) {
+                Image(systemName: "photo.on.rectangle.angled").foregroundStyle(vm.accent.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Otomatik Fotoğraflara Kaydet").font(.subheadline.weight(.semibold))
+                    Text("MP4 videolar doğrudan Galeriye eklenir").font(.caption2).foregroundStyle(Color.secondary)
+                }
+            }
+        }
+        .tint(vm.accent.primary)
+    }
+
+    private var advancedToggleSection: some View {
+        VStack(spacing: 10) {
+            Button {
+                Haptics.light()
+                withAnimation(.spring(response: 0.3)) { vm.showAdvanced.toggle() }
+            } label: {
+                HStack {
+                    Label("Gelişmiş Seçenekler (Altyazı, Kapak)", systemImage: "slider.horizontal.3")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.secondary)
+                    Spacer()
+                    Image(systemName: vm.showAdvanced ? "chevron.up" : "chevron.down")
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                }
+            }
+            .buttonStyle(.plain)
+
+            if vm.showAdvanced {
+                if vm.group == .video {
+                    HStack(spacing: 8) {
+                        Button { Haptics.light(); vm.subTr.toggle() } label: {
+                            Text("Türkçe Altyazı").font(.caption.bold())
+                                .frame(maxWidth: .infinity).frame(height: 36)
+                                .background(vm.subTr ? vm.accent.primary : KovaStyle.surface(scheme))
+                                .foregroundStyle(vm.subTr ? Color.white : Color.primary)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }.buttonStyle(.plain)
+
+                        Button { Haptics.light(); vm.subEn.toggle() } label: {
+                            Text("İngilizce Altyazı").font(.caption.bold())
+                                .frame(maxWidth: .infinity).frame(height: 36)
+                                .background(vm.subEn ? vm.accent.primary : KovaStyle.surface(scheme))
+                                .foregroundStyle(vm.subEn ? Color.white : Color.primary)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }.buttonStyle(.plain)
+                    }
+                }
+                if vm.kind != "wav" && vm.kind != "webm" && vm.kind != "mp4" {
+                    Toggle("Kapak resmi göm", isOn: $vm.embedCover).font(.footnote).tint(vm.accent.primary)
+                }
+                if vm.group == .audio && vm.embedCover && vm.kind != "wav" {
+                    Toggle("Kare kapak kırp (1:1)", isOn: $vm.squareCover).font(.footnote).tint(vm.accent.primary)
+                }
+                if vm.group == .audio {
+                    Toggle("Sanatçı ve şarkıyı ayır", isOn: $vm.splitArtistTitle).font(.footnote).tint(vm.accent.primary)
+                }
+            }
+        }
+    }
+
+    private var recentDownloadsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Son İndirilenler").font(.subheadline.weight(.bold))
+                Spacer()
+                Button("Tümünü Gör") { vm.switchTab(to: 2) }
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(vm.accent.primary)
+            }
+            .padding(.horizontal, 4)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(vm.localLibrary.prefix(6)) { item in
+                        NavigationLink(destination: MediaDetailView(item: item, vm: vm)) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .fill(item.isVideo ? vm.accent.primary.opacity(0.22) : vm.accent.secondary.opacity(0.22))
+                                        .frame(width: 126, height: 68)
+                                    Image(systemName: item.isVideo ? "play.circle.fill" : "music.note")
+                                        .font(.system(size: 26))
+                                        .foregroundStyle(item.isVideo ? vm.accent.primary : vm.accent.secondary)
+                                }
+                                Text(item.name)
+                                    .font(.caption.weight(.bold))
+                                    .lineLimit(1)
+                                    .frame(width: 126, alignment: .leading)
+                                Text("\(item.ext.uppercased()) • \(item.formattedSize)")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(Color.secondary)
+                            }
+                            .padding(10)
+                            .glassCard(radius: 16)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private var platformsStrip: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Desteklenen Popüler Platformlar")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Color.secondary)
+                .padding(.horizontal, 4)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(PLATFORM_BADGES) { p in
+                        Label(p.id, systemImage: p.icon)
+                            .font(.caption2.weight(.bold))
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
+                            .background(p.color.opacity(0.14))
+                            .foregroundStyle(p.color)
+                            .clipShape(Capsule())
+                    }
+                }
+            }
+        }
+    }
 }
 
-// MARK: - Sekme 2: İndirmeler (Sağa Sürükleyerek Geri + Aşağı Çekerek Yenile)
+// MARK: - Sekme 2: İndirmeler
 
 struct DownloadsQueueTab: View {
     @ObservedObject var vm: KovaViewModel
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         NavigationStack {
@@ -1405,99 +1462,14 @@ struct DownloadsQueueTab: View {
                     VStack(spacing: 12) {
                         HStack(spacing: 10) {
                             StatMiniCard(icon: "arrow.down.circle.fill", value: "\(vm.activeJobCount)", label: "Aktif", tint: vm.accent.primary)
-                            StatMiniCard(icon: "checkmark.seal.fill", value: "\(vm.jobs.filter { $0.status == "downloaded" || vm.savedToPhotosIds.contains($0.id) }.count)", label: "Tamamlanan", tint: .green)
+                            StatMiniCard(icon: "checkmark.seal.fill", value: "\(vm.completedJobCount)", label: "Tamamlanan", tint: Color.green)
                         }
 
                         if vm.jobs.isEmpty {
-                            VStack(spacing: 12) {
-                                Image(systemName: "tray.and.arrow.down.fill")
-                                    .font(.system(size: 42))
-                                    .foregroundStyle(vm.accent.primary.opacity(0.7))
-                                Text("Kuyruk Boş").font(.headline.bold())
-                                Text("Stüdyo sekmesinden indirme başlattığında canlı hız ve ilerleme burada görünür.")
-                                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                                Button {
-                                    vm.switchTab(to: 0)
-                                } label: {
-                                    Text("İndirme Başlat")
-                                        .font(.caption.bold())
-                                        .padding(.horizontal, 18)
-                                        .frame(height: 36)
-                                        .background(vm.accent.gradient)
-                                        .foregroundStyle(.white)
-                                        .clipShape(Capsule())
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 48)
-                            .padding(.horizontal, 20)
-                            .glassCard(radius: 22)
+                            emptyQueueCard
                         } else {
                             ForEach(vm.jobs) { job in
-                                VStack(alignment: .leading, spacing: 10) {
-                                    HStack(alignment: .top) {
-                                        Text(job.title).font(.subheadline.bold()).lineLimit(2)
-                                        Spacer()
-                                        Text(job.kind.uppercased())
-                                            .font(.caption2.bold())
-                                            .padding(.horizontal, 8).padding(.vertical, 4)
-                                            .background(vm.accent.secondary.opacity(0.18))
-                                            .foregroundStyle(vm.accent.secondary)
-                                            .clipShape(RoundedRectangle(cornerRadius: 7))
-                                    }
-
-                                    if let err = job.error, !err.isEmpty {
-                                        Text("Hata: \(err)").font(.caption).foregroundStyle(.red)
-                                    } else if vm.savedToPhotosIds.contains(job.id) {
-                                        Label(
-                                            job.kind == "mp4" ? "Fotoğraflar (Galeri) ve Kütüphaneye kaydedildi" : "Kütüphaneye kaydedildi",
-                                            systemImage: "checkmark.circle.fill"
-                                        )
-                                        .font(.caption.weight(.semibold)).foregroundStyle(.green)
-                                    } else if job.status == "ready" && !(job.deleted_from_pc ?? false) {
-                                        Text("iPhone'a aktarıma hazır").font(.caption.weight(.semibold)).foregroundStyle(vm.accent.secondary)
-                                    } else if job.status == "downloaded" {
-                                        Text("İndirildi • Sunucudan temizlendi").font(.caption).foregroundStyle(.green)
-                                    } else {
-                                        VStack(alignment: .leading, spacing: 6) {
-                                            ProgressView(value: job.progress, total: 100).tint(vm.accent.secondary)
-                                            Text(job.status == "converting" ? "iPhone için hazırlanıyor (FFmpeg)..." : "İndiriliyor • %\(Int(job.progress)) \(job.speed ?? "")")
-                                                .font(.caption).foregroundStyle(.secondary)
-                                        }
-                                    }
-
-                                    HStack(spacing: 8) {
-                                        if job.status == "ready" && !(job.deleted_from_pc ?? false) {
-                                            Button { Task { await vm.downloadAndSave(job: job) } } label: {
-                                                Label(job.kind == "mp4" ? "Galeriye Kaydet" : "Kaydet", systemImage: "square.and.arrow.down.fill")
-                                                    .font(.caption.bold())
-                                                    .frame(maxWidth: .infinity).frame(height: 38)
-                                                    .background(Color.green).foregroundStyle(.black)
-                                                    .clipShape(RoundedRectangle(cornerRadius: 11))
-                                            }
-                                        }
-                                        if let savedURL = vm.savedLocalFiles[job.id] {
-                                            Button { vm.shareFileURL = savedURL } label: {
-                                                Label("Paylaş", systemImage: "square.and.arrow.up")
-                                                    .font(.caption.bold())
-                                                    .padding(.horizontal, 14).frame(height: 38)
-                                                    .background(vm.accent.primary.opacity(0.22))
-                                                    .foregroundStyle(vm.accent.primary)
-                                                    .clipShape(RoundedRectangle(cornerRadius: 11))
-                                            }
-                                        }
-                                        Button { Task { await vm.deleteJob(job) } } label: {
-                                            Image(systemName: "trash")
-                                                .font(.caption.bold())
-                                                .frame(width: 38, height: 38)
-                                                .background(KovaStyle.surface(scheme))
-                                                .foregroundStyle(.secondary)
-                                                .clipShape(RoundedRectangle(cornerRadius: 11))
-                                        }
-                                    }
-                                }
-                                .padding(15)
-                                .glassCard(radius: 19)
+                                JobRowCard(job: job, vm: vm)
                             }
                         }
                     }
@@ -1517,9 +1489,121 @@ struct DownloadsQueueTab: View {
             }
         }
     }
+
+    private var emptyQueueCard: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "tray.and.arrow.down.fill")
+                .font(.system(size: 42))
+                .foregroundStyle(vm.accent.primary.opacity(0.7))
+            Text("Kuyruk Boş").font(.headline.bold())
+            Text("Stüdyo sekmesinden indirme başlattığında canlı hız ve ilerleme burada görünür.")
+                .font(.caption).foregroundStyle(Color.secondary).multilineTextAlignment(.center)
+            Button { vm.switchTab(to: 0) } label: {
+                Text("İndirme Başlat")
+                    .font(.caption.bold())
+                    .padding(.horizontal, 18)
+                    .frame(height: 36)
+                    .background(vm.accent.gradient)
+                    .foregroundStyle(Color.white)
+                    .clipShape(Capsule())
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 48)
+        .padding(.horizontal, 20)
+        .glassCard(radius: 22)
+    }
 }
 
-// MARK: - Sekme 3: Kütüphane + Standart iOS Push Detay & Oynatıcı (Sağa Sürükle Geri Git!)
+struct JobRowCard: View {
+    let job: KovaJob
+    @ObservedObject var vm: KovaViewModel
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                Text(job.title).font(.subheadline.bold()).lineLimit(2)
+                Spacer()
+                Text(job.kind.uppercased())
+                    .font(.caption2.bold())
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(vm.accent.secondary.opacity(0.18))
+                    .foregroundStyle(vm.accent.secondary)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+            }
+
+            statusSection
+
+            HStack(spacing: 8) {
+                if job.status == "ready" && !(job.deleted_from_pc ?? false) {
+                    Button { Task { await vm.downloadAndSave(job: job) } } label: {
+                        Label(job.kind == "mp4" ? "Galeriye Kaydet" : "Kaydet", systemImage: "square.and.arrow.down.fill")
+                            .font(.caption.bold())
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 38)
+                            .background(Color.green)
+                            .foregroundStyle(Color.black)
+                            .clipShape(RoundedRectangle(cornerRadius: 11))
+                    }
+                }
+                if let savedURL = vm.savedLocalFiles[job.id] {
+                    Button { vm.shareFileURL = savedURL } label: {
+                        Label("Paylaş", systemImage: "square.and.arrow.up")
+                            .font(.caption.bold())
+                            .padding(.horizontal, 14)
+                            .frame(height: 38)
+                            .background(vm.accent.primary.opacity(0.22))
+                            .foregroundStyle(vm.accent.primary)
+                            .clipShape(RoundedRectangle(cornerRadius: 11))
+                    }
+                }
+                Button { Task { await vm.deleteJob(job) } } label: {
+                    Image(systemName: "trash")
+                        .font(.caption.bold())
+                        .frame(width: 38, height: 38)
+                        .background(KovaStyle.surface(scheme))
+                        .foregroundStyle(Color.secondary)
+                        .clipShape(RoundedRectangle(cornerRadius: 11))
+                }
+            }
+        }
+        .padding(15)
+        .glassCard(radius: 19)
+    }
+
+    @ViewBuilder
+    private var statusSection: some View {
+        if let err = job.error, !err.isEmpty {
+            Text("Hata: \(err)").font(.caption).foregroundStyle(Color.red)
+        } else if vm.savedToPhotosIds.contains(job.id) {
+            Label(
+                job.kind == "mp4" ? "Fotoğraflar (Galeri) ve Kütüphaneye kaydedildi" : "Kütüphaneye kaydedildi",
+                systemImage: "checkmark.circle.fill"
+            )
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color.green)
+        } else if job.status == "ready" && !(job.deleted_from_pc ?? false) {
+            Text("iPhone'a aktarıma hazır")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(vm.accent.secondary)
+        } else if job.status == "downloaded" {
+            Text("İndirildi • Sunucudan temizlendi")
+                .font(.caption)
+                .foregroundStyle(Color.green)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                ProgressView(value: job.progress, total: 100).tint(vm.accent.secondary)
+                Text(job.status == "converting" ? "iPhone için hazırlanıyor (FFmpeg)..." : "İndiriliyor • %\(Int(job.progress)) \(job.speed ?? "")")
+                    .font(.caption)
+                    .foregroundStyle(Color.secondary)
+            }
+        }
+    }
+}
+
+// MARK: - Sekme 3: Kütüphane
 
 struct MediaLibraryTab: View {
     @ObservedObject var vm: KovaViewModel
@@ -1543,22 +1627,24 @@ struct MediaLibraryTab: View {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 12) {
                         HStack(spacing: 8) {
-                            ForEach([("all", "Tümü"), ("video", "Videolar"), ("audio", "Müzikler")], id: \.0) { f in
+                            ForEach(FILTER_OPTIONS) { f in
+                                let active = (filter == f.id)
                                 Button {
                                     Haptics.light()
-                                    filter = f.0
+                                    filter = f.id
                                 } label: {
-                                    Text(f.1)
+                                    Text(f.label)
                                         .font(.caption.weight(.bold))
-                                        .padding(.horizontal, 14).frame(height: 34)
-                                        .background(filter == f.0 ? vm.accent.primary : KovaStyle.card(scheme))
-                                        .foregroundStyle(filter == f.0 ? Color.white : Color.primary)
+                                        .padding(.horizontal, 14)
+                                        .frame(height: 34)
+                                        .background(active ? vm.accent.primary : KovaStyle.card(scheme))
+                                        .foregroundStyle(active ? Color.white : Color.primary)
                                         .clipShape(Capsule())
                                 }
                                 .buttonStyle(.plain)
                             }
                             Spacer()
-                            Text(vm.totalLibrarySize).font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                            Text(vm.totalLibrarySize).font(.caption2.weight(.bold)).foregroundStyle(Color.secondary)
                         }
 
                         if filteredItems.isEmpty {
@@ -1568,7 +1654,7 @@ struct MediaLibraryTab: View {
                                     .foregroundStyle(vm.accent.secondary.opacity(0.7))
                                 Text("Kütüphane Boş").font(.headline.bold())
                                 Text("İndirdiğin tüm müzik ve videolar burada toplanır; internetsiz oynatabilir, paylaşabilir veya Galeriye kaydedebilirsin.")
-                                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                                    .font(.caption).foregroundStyle(Color.secondary).multilineTextAlignment(.center)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 52)
@@ -1589,12 +1675,10 @@ struct MediaLibraryTab: View {
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(item.name).font(.subheadline.bold()).lineLimit(1)
                                             Text("\(item.ext.uppercased()) • \(item.formattedSize)")
-                                                .font(.caption).foregroundStyle(.secondary)
+                                                .font(.caption).foregroundStyle(Color.secondary)
                                         }
                                         Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption.bold())
-                                            .foregroundStyle(.secondary)
+                                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.secondary)
                                     }
                                     .padding(12)
                                     .glassCard(radius: 17)
@@ -1641,17 +1725,16 @@ struct MediaDetailView: View {
                     .shadow(color: Color.black.opacity(0.35), radius: 16, y: 8)
 
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(item.name)
-                            .font(.headline.weight(.bold))
+                        Text(item.name).font(.headline.weight(.bold))
                         HStack(spacing: 12) {
                             Label(item.ext.uppercased(), systemImage: item.isVideo ? "film" : "music.note")
                             Label(item.formattedSize, systemImage: "internaldrive")
                         }
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                         Text("Kaydedilme: \(item.formattedDate)")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
@@ -1659,24 +1742,22 @@ struct MediaDetailView: View {
 
                     VStack(spacing: 10) {
                         if item.isVideo {
-                            Button {
-                                Task { await vm.saveLocalVideoToPhotos(item) }
-                            } label: {
+                            Button { Task { await vm.saveLocalVideoToPhotos(item) } } label: {
                                 Label("Fotoğraflar (Galeri) Uygulamasına Kaydet", systemImage: "photo.badge.plus")
                                     .font(.subheadline.bold())
-                                    .frame(maxWidth: .infinity).frame(height: 50)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 50)
                                     .background(vm.accent.gradient)
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(Color.white)
                                     .clipShape(RoundedRectangle(cornerRadius: 15))
                             }
                         }
 
-                        Button {
-                            vm.shareFileURL = item.url
-                        } label: {
+                        Button { vm.shareFileURL = item.url } label: {
                             Label("Paylaş / AirDrop / WhatsApp", systemImage: "square.and.arrow.up")
                                 .font(.subheadline.bold())
-                                .frame(maxWidth: .infinity).frame(height: 50)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 50)
                                 .glassCard(radius: 15)
                         }
                         .buttonStyle(.plain)
@@ -1688,9 +1769,10 @@ struct MediaDetailView: View {
                         } label: {
                             Label("Cihazdan Sil", systemImage: "trash.fill")
                                 .font(.subheadline.bold())
-                                .frame(maxWidth: .infinity).frame(height: 48)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 48)
                                 .background(Color.red.opacity(0.16))
-                                .foregroundStyle(.red)
+                                .foregroundStyle(Color.red)
                                 .clipShape(RoundedRectangle(cornerRadius: 15))
                         }
                     }
@@ -1711,7 +1793,7 @@ struct MediaDetailView: View {
     }
 }
 
-// MARK: - Sekme 4: Ayarlar (Push Alt Sayfalar + Sağa Sürükle Geri Git!)
+// MARK: - Sekme 4: Ayarlar
 
 struct SettingsHubTab: View {
     @ObservedObject var vm: KovaViewModel
@@ -1724,119 +1806,9 @@ struct SettingsHubTab: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 16) {
-                        // SUNUCU BAĞLANTISI
-                        VStack(alignment: .leading, spacing: 12) {
-                            Label("Sunucu Bağlantısı", systemImage: "network")
-                                .font(.headline.bold())
-                            Text("Bilgisayarındaki Cloudflare HTTPS adresini (https://...trycloudflare.com) ve PIN'ini gir.")
-                                .font(.caption).foregroundStyle(.secondary)
-
-                            TextField("https://....trycloudflare.com", text: $vm.serverURL)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .keyboardType(.URL)
-                                .padding(13)
-                                .background(KovaStyle.surface(scheme))
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                            SecureField("Erişim PIN'i", text: $vm.pin)
-                                .padding(13)
-                                .background(KovaStyle.surface(scheme))
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                            Button {
-                                Haptics.medium()
-                                Task { await vm.testConnection() }
-                            } label: {
-                                Text("Bağlantıyı Test Et ve Kaydet")
-                                    .font(.subheadline.bold())
-                                    .frame(maxWidth: .infinity).frame(height: 48)
-                                    .background(vm.accent.gradient)
-                                    .foregroundStyle(.white)
-                                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                            }
-
-                            if !vm.bannerMessage.isEmpty {
-                                Text(vm.bannerMessage)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(vm.bannerIsError ? Color.red : Color.green)
-                            }
-                        }
-                        .padding(16)
-                        .glassCard(radius: 22)
-
-                        // GÖRÜNÜM & VURGU RENGİ STÜDYOSU
-                        VStack(alignment: .leading, spacing: 12) {
-                            Label("Görünüm & Vurgu Rengi", systemImage: "paintbrush.fill")
-                                .font(.headline.bold())
-
-                            HStack(spacing: 8) {
-                                ForEach([("dark", "Koyu"), ("light", "Açık"), ("system", "Sistem")], id: \.0) { t in
-                                    Button {
-                                        Haptics.light()
-                                        vm.themeMode = t.0
-                                    } label: {
-                                        Text(t.1)
-                                            .font(.caption.weight(.bold))
-                                            .frame(maxWidth: .infinity).frame(height: 38)
-                                            .background(vm.themeMode == t.0 ? vm.accent.primary : KovaStyle.surface(scheme))
-                                            .foregroundStyle(vm.themeMode == t.0 ? Color.white : Color.primary)
-                                            .clipShape(RoundedRectangle(cornerRadius: 11))
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-
-                            HStack(spacing: 10) {
-                                ForEach(AccentTheme.allCases) { theme in
-                                    let active = vm.accent == theme
-                                    Button {
-                                        Haptics.light()
-                                        withAnimation(.spring(response: 0.3)) { vm.accentRaw = theme.rawValue }
-                                    } label: {
-                                        VStack(spacing: 5) {
-                                            Circle()
-                                                .fill(theme.gradient)
-                                                .frame(width: 30, height: 30)
-                                                .overlay(Circle().stroke(Color.white, lineWidth: active ? 2.5 : 0))
-                                            Text(theme.title).font(.system(size: 10, weight: .bold))
-                                        }
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 8)
-                                        .background(active ? theme.primary.opacity(0.18) : KovaStyle.surface(scheme))
-                                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                        .padding(16)
-                        .glassCard(radius: 22)
-
-                        // HAKKINDA DETAY SAYFASI (SAĞA SÜRÜKLE GERİ GİT)
-                        NavigationLink(destination: AboutDetailView(vm: vm)) {
-                            HStack(spacing: 12) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .fill(vm.accent.gradient)
-                                        .frame(width: 44, height: 44)
-                                    Image(systemName: "person.crop.circle.badge.checkmark")
-                                        .font(.system(size: 20, weight: .bold))
-                                        .foregroundStyle(.white)
-                                }
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("ADNAN YILMAZ")
-                                        .font(.subheadline.weight(.heavy))
-                                    Text("Kova iOS v5.0 Ultra Premium • Hakkında")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
-                            }
-                            .padding(15)
-                            .glassCard(radius: 20)
-                        }
-                        .buttonStyle(.plain)
+                        serverCard
+                        appearanceCard
+                        aboutLinkCard
                     }
                     .padding(16)
                 }
@@ -1845,6 +1817,124 @@ struct SettingsHubTab: View {
             .edgeSwipeBack { vm.goBackTab() }
             .navigationTitle("Ayarlar")
         }
+    }
+
+    private var serverCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Sunucu Bağlantısı", systemImage: "network").font(.headline.bold())
+            Text("Bilgisayarındaki Cloudflare HTTPS adresini (https://...trycloudflare.com) ve PIN'ini gir.")
+                .font(.caption).foregroundStyle(Color.secondary)
+
+            TextField("https://....trycloudflare.com", text: $vm.serverURL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .padding(13)
+                .background(KovaStyle.surface(scheme))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+
+            SecureField("Erişim PIN'i", text: $vm.pin)
+                .padding(13)
+                .background(KovaStyle.surface(scheme))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+
+            Button {
+                Haptics.medium()
+                Task { await vm.testConnection() }
+            } label: {
+                Text("Bağlantıyı Test Et ve Kaydet")
+                    .font(.subheadline.bold())
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(vm.accent.gradient)
+                    .foregroundStyle(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+
+            if !vm.bannerMessage.isEmpty {
+                Text(vm.bannerMessage)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(vm.bannerIsError ? Color.red : Color.green)
+            }
+        }
+        .padding(16)
+        .glassCard(radius: 22)
+    }
+
+    private var appearanceCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Görünüm & Vurgu Rengi", systemImage: "paintbrush.fill").font(.headline.bold())
+
+            HStack(spacing: 8) {
+                ForEach(THEME_OPTIONS) { t in
+                    let active = (vm.themeMode == t.id)
+                    Button {
+                        Haptics.light()
+                        vm.themeMode = t.id
+                    } label: {
+                        Text(t.label)
+                            .font(.caption.weight(.bold))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 38)
+                            .background(active ? vm.accent.primary : KovaStyle.surface(scheme))
+                            .foregroundStyle(active ? Color.white : Color.primary)
+                            .clipShape(RoundedRectangle(cornerRadius: 11))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            HStack(spacing: 10) {
+                ForEach(AccentTheme.allCases) { theme in
+                    let active = (vm.accent == theme)
+                    Button {
+                        Haptics.light()
+                        withAnimation(.spring(response: 0.3)) { vm.accentRaw = theme.rawValue }
+                    } label: {
+                        VStack(spacing: 5) {
+                            Circle()
+                                .fill(theme.gradient)
+                                .frame(width: 30, height: 30)
+                                .overlay(Circle().stroke(Color.white, lineWidth: active ? 2.5 : 0))
+                            Text(theme.title).font(.system(size: 10, weight: .bold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(active ? theme.primary.opacity(0.18) : KovaStyle.surface(scheme))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(16)
+        .glassCard(radius: 22)
+    }
+
+    private var aboutLinkCard: some View {
+        NavigationLink(destination: AboutDetailView(vm: vm)) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(vm.accent.gradient)
+                        .frame(width: 44, height: 44)
+                    Image(systemName: "person.crop.circle.badge.checkmark")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(Color.white)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("ADNAN YILMAZ").font(.subheadline.weight(.heavy))
+                    Text("Kova iOS v5.1 Ultra Premium • Hakkında")
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.secondary)
+            }
+            .padding(15)
+            .glassCard(radius: 20)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -1863,12 +1953,11 @@ struct AboutDetailView: View {
                             .shadow(color: vm.accent.primary.opacity(0.45), radius: 16, y: 6)
                         Image(systemName: "arrow.down.to.line.compact")
                             .font(.system(size: 36, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.white)
                     }
                     .padding(.top, 16)
 
-                    Text("Kova iOS v5.0")
-                        .font(.title2.weight(.heavy))
+                    Text("Kova iOS v5.1").font(.title2.weight(.heavy))
                     Text("Programı Yazan: ADNAN YILMAZ")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(vm.accent.secondary)
@@ -1876,9 +1965,9 @@ struct AboutDetailView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Kova, tamamen reklamsız, kişisel ve yüksek hızlı bir medya indirici ve çevrimdışı oynatıcıdır. Tüm dönüştürmeler kendi bilgisayarında yapılır ve iPhone'a aktarıldıktan sonra otomatik temizlenir.")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                         Divider()
-                        LabeledContent("Sürüm", value: "5.0 Ultra Premium")
+                        LabeledContent("Sürüm", value: "5.1 Ultra Premium")
                         LabeledContent("Sunucu", value: vm.isConnected ? "Bağlı (v\(vm.serverVersion))" : "Bağlı Değil")
                         LabeledContent("Kütüphane", value: "\(vm.localLibrary.count) dosya (\(vm.totalLibrarySize))")
                     }
