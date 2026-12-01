@@ -1,5 +1,5 @@
 // Kova iOS v5.1 — Ultra Premium Edition (Hızlı Derleme & Modüler Mimari)
-// Programı Yazan: ADNAN YILMAZ - adnan-can@msn.com
+// Programı Yazan: ADNAN YILMAZ
 
 import AVFoundation
 import AVKit
