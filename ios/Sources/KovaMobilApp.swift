@@ -1,5 +1,5 @@
 // Kova iOS v5.0 — Ultra Premium Edition
-// Programı Geliştiren: ADNAN YILMAZ
+// Geliştirici: ADNAN YILMAZ
 // Özellikler:
 // - Aurora cam (glassmorphism) tasarımı, 4 seçilebilir vurgu rengi, Koyu/Açık/Sistem tema
 // - Standart iOS sağa sürükleyerek geri gitme (NavigationStack push + sekmeler arası kenar kaydırma)
@@ -1869,7 +1869,7 @@ struct AboutDetailView: View {
 
                     Text("Kova iOS v5.0")
                         .font(.title2.weight(.heavy))
-                    Text("Programı Geliştiren: ADNAN YILMAZ")
+                    Text("Geliştirici: ADNAN YILMAZ")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(vm.accent.secondary)
 
