@@ -1,12 +1,20 @@
-// Kova iOS v5.1 — Ultra Premium Edition (Hızlı Derleme & Modüler Mimari)
+// Kova iOS v6.1 — Yerleşik YouTube + Temaya Uygun Arka Plan Player + Ultra Premium
 // Programı Yazan: ADNAN YILMAZ
+// Özellikler:
+// - Donmasız, tam çözünürlüklü donanım hızlandırmalı AVPlayer (AVPlayerLayer + PiP)
+// - Ekran kilitlendiğinde / arka planda kesintisiz çalmaya devam etme + Kilit Ekranı kontrolleri
+// - Temaya uyumlu Mini-Player çubuğu + Tam Ekran Aurora Player (hız, ileri/geri, döngü, sıradaki)
+// - Uygulama içi YouTube / YT Music / Instagram / TikTok tarayıcısı (tek tık MP3/M4A/MP4 indir)
+// - Aurora cam tasarımı, 4 vurgu rengi, sağa sürükleyerek geri gitme, aşağı çekerek yenileme
 
 import AVFoundation
 import AVKit
 import Combine
+import MediaPlayer
 import Photos
 import SwiftUI
 import UIKit
+import WebKit
 
 @main
 struct KovaMobilApp: App {
@@ -185,6 +193,13 @@ struct SimpleOption: Identifiable {
     let label: String
 }
 
+struct BrowserSiteOption: Identifiable {
+    let id: String
+    let label: String
+    let icon: String
+    let url: String
+}
+
 struct PlatformBadge: Identifiable {
     let id: String
     let icon: String
@@ -235,6 +250,13 @@ let THEME_OPTIONS: [SimpleOption] = [
     SimpleOption(id: "dark", label: "Koyu"),
     SimpleOption(id: "light", label: "Açık"),
     SimpleOption(id: "system", label: "Sistem")
+]
+
+let BROWSER_SITES: [BrowserSiteOption] = [
+    BrowserSiteOption(id: "yt", label: "YouTube", icon: "play.rectangle.fill", url: "https://m.youtube.com"),
+    BrowserSiteOption(id: "ytm", label: "YT Music", icon: "music.note.house.fill", url: "https://music.youtube.com"),
+    BrowserSiteOption(id: "ig", label: "Instagram", icon: "camera.fill", url: "https://www.instagram.com"),
+    BrowserSiteOption(id: "tt", label: "TikTok", icon: "music.note.tv.fill", url: "https://www.tiktok.com")
 ]
 
 let PLATFORM_BADGES: [PlatformBadge] = [
@@ -345,7 +367,646 @@ struct LocalMediaItem: Identifiable, Hashable {
     }
 }
 
-// MARK: - Paylaşım Sayfası
+// MARK: - Donmasız Arka Plan Destekli Kova Player Yöneticisi
+
+@MainActor
+final class KovaPlayerManager: NSObject, ObservableObject {
+    @Published var currentItem: LocalMediaItem?
+    @Published var queue: [LocalMediaItem] = []
+    @Published var isPlaying: Bool = false
+    @Published var currentTime: Double = 0
+    @Published var duration: Double = 0
+    @Published var playbackRate: Float = 1.0
+    @Published var repeatOne: Bool = false
+    @Published var isFullScreenPresented: Bool = false
+    @Published var isBackgroundDetached: Bool = false
+
+    let player: AVPlayer = {
+        let p = AVPlayer()
+        p.automaticallyWaitsToMinimizeStalling = false
+        return p
+    }()
+
+    private var timeObserver: Any?
+    private var endObserver: Any?
+    private var bgObserver: Any?
+    private var fgObserver: Any?
+
+    override init() {
+        super.init()
+        configureAudioSession()
+        configureRemoteCommands()
+        observePlayer()
+    }
+
+    private func configureAudioSession() {
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.allowAirPlay, .allowBluetooth])
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {}
+    }
+
+    private func observePlayer() {
+        let interval = CMTime(seconds: 0.4, preferredTimescale: 600)
+        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+            guard let self else { return }
+            Task { @MainActor in
+                self.currentTime = max(0, time.seconds)
+                if let dur = self.player.currentItem?.duration.seconds, dur.isFinite, dur > 0 {
+                    self.duration = dur
+                }
+                self.isPlaying = self.player.timeControlStatus == .playing || self.player.rate > 0
+                self.updateNowPlayingInfo()
+            }
+        }
+
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.repeatOne {
+                    self.seek(to: 0)
+                    self.player.playImmediately(atRate: self.playbackRate)
+                } else {
+                    self.playNext()
+                }
+            }
+        }
+
+        bgObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.isBackgroundDetached = true
+            }
+        }
+
+        fgObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.isBackgroundDetached = false
+            }
+        }
+    }
+
+    private func configureRemoteCommands() {
+        let cmd = MPRemoteCommandCenter.shared()
+        cmd.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.play() }
+            return .success
+        }
+        cmd.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.pause() }
+            return .success
+        }
+        cmd.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.playNext() }
+            return .success
+        }
+        cmd.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.playPrevious() }
+            return .success
+        }
+        cmd.changePlaybackPositionCommand.addTarget { [weak self] event in
+            if let posEvent = event as? MPChangePlaybackPositionCommandEvent {
+                Task { @MainActor in self?.seek(to: posEvent.positionTime) }
+                return .success
+            }
+            return .commandFailed
+        }
+    }
+
+    private func updateNowPlayingInfo() {
+        guard let item = currentItem else { return }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: item.name,
+            MPMediaItemPropertyArtist: "Kova • ADNAN YILMAZ",
+            MPMediaItemPropertyPlaybackDuration: duration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(playbackRate) : 0.0
+        ]
+        if item.isVideo {
+            info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.video.rawValue
+        } else {
+            info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    func play(item: LocalMediaItem, queue: [LocalMediaItem], openFull: Bool = true) {
+        configureAudioSession()
+        self.queue = queue
+        self.currentItem = item
+        self.currentTime = 0
+        self.duration = 0
+
+        let asset = AVURLAsset(url: item.url)
+        let playerItem = AVPlayerItem(asset: asset)
+        playerItem.preferredPeakBitRate = 0
+        player.replaceCurrentItem(with: playerItem)
+        player.playImmediately(atRate: playbackRate)
+        isPlaying = true
+        if openFull {
+            isFullScreenPresented = true
+        }
+        updateNowPlayingInfo()
+    }
+
+    func play() {
+        configureAudioSession()
+        player.playImmediately(atRate: playbackRate)
+        isPlaying = true
+        updateNowPlayingInfo()
+    }
+
+    func pause() {
+        player.pause()
+        isPlaying = false
+        updateNowPlayingInfo()
+    }
+
+    func togglePlayPause() {
+        Haptics.light()
+        if isPlaying { pause() } else { play() }
+    }
+
+    func seek(to seconds: Double) {
+        let target = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+        currentTime = seconds
+        updateNowPlayingInfo()
+    }
+
+    func skip(by delta: Double) {
+        Haptics.light()
+        let next = min(max(0, currentTime + delta), max(duration, 1))
+        seek(to: next)
+    }
+
+    func setRate(_ rate: Float) {
+        Haptics.light()
+        playbackRate = rate
+        if isPlaying {
+            player.rate = rate
+        }
+        updateNowPlayingInfo()
+    }
+
+    func playNext() {
+        guard let cur = currentItem, !queue.isEmpty else { return }
+        if let idx = queue.firstIndex(where: { $0.id == cur.id }) {
+            let nextIdx = (idx + 1) % queue.count
+            play(item: queue[nextIdx], queue: queue, openFull: false)
+        }
+    }
+
+    func playPrevious() {
+        if currentTime > 3 {
+            seek(to: 0)
+            return
+        }
+        guard let cur = currentItem, !queue.isEmpty else { return }
+        if let idx = queue.firstIndex(where: { $0.id == cur.id }) {
+            let prevIdx = (idx - 1 + queue.count) % queue.count
+            play(item: queue[prevIdx], queue: queue, openFull: false)
+        }
+    }
+
+    func stopAndDismiss() {
+        pause()
+        currentItem = nil
+        isFullScreenPresented = false
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+}
+
+// MARK: - Donanım Hızlandırmalı AVPlayerLayer Yüzeyi (Tam Çözünürlük + PiP)
+
+final class PlayerContainerUIView: UIView {
+    override static var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    var pipController: AVPictureInPictureController?
+}
+
+struct KovaVideoSurface: UIViewRepresentable {
+    let player: AVPlayer
+    let detached: Bool
+    let fillMode: AVLayerVideoGravity
+
+    func makeUIView(context: Context) -> PlayerContainerUIView {
+        let v = PlayerContainerUIView()
+        v.backgroundColor = .black
+        v.playerLayer.videoGravity = fillMode
+        v.playerLayer.player = detached ? nil : player
+        if AVPictureInPictureController.isPictureInPictureSupported() {
+            v.pipController = AVPictureInPictureController(playerLayer: v.playerLayer)
+        }
+        return v
+    }
+
+    func updateUIView(_ uiView: PlayerContainerUIView, context: Context) {
+        uiView.playerLayer.videoGravity = fillMode
+        if detached {
+            if uiView.playerLayer.player != nil {
+                uiView.playerLayer.player = nil
+            }
+        } else if uiView.playerLayer.player !== player {
+            uiView.playerLayer.player = player
+        }
+    }
+}
+
+// MARK: - Temaya Uygun Mini-Player & Tam Ekran Player
+
+struct MiniPlayerBar: View {
+    @ObservedObject var playerMgr: KovaPlayerManager
+    let accent: AccentTheme
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if let item = playerMgr.currentItem {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(accent.gradient)
+                        .frame(width: 40, height: 40)
+                    Image(systemName: item.isVideo ? "film.fill" : "music.note")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Color.white)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.name)
+                        .font(.caption.weight(.bold))
+                        .lineLimit(1)
+                    Text("\(item.ext.uppercased()) • Arka Planda Aktif")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(accent.secondary)
+                }
+
+                Spacer()
+
+                Button { playerMgr.togglePlayPause() } label: {
+                    Image(systemName: playerMgr.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 18, weight: .bold))
+                        .frame(width: 36, height: 36)
+                        .background(KovaStyle.surface(scheme))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+
+                Button { playerMgr.playNext() } label: {
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .frame(width: 34, height: 34)
+                }
+                .buttonStyle(.plain)
+
+                Button { playerMgr.stopAndDismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color.secondary)
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .glassCard(radius: 18)
+            .padding(.horizontal, 12)
+            .onTapGesture {
+                Haptics.light()
+                playerMgr.isFullScreenPresented = true
+            }
+        }
+    }
+}
+
+struct KovaPlayerSheet: View {
+    @ObservedObject var playerMgr: KovaPlayerManager
+    @ObservedObject var vm: KovaViewModel
+    @Environment(\.colorScheme) private var scheme
+    @State private var isFilledVideo: Bool = false
+    @State private var isDraggingSlider: Bool = false
+    @State private var sliderValue: Double = 0
+
+    private func formatTime(_ sec: Double) -> String {
+        guard sec.isFinite && sec >= 0 else { return "0:00" }
+        let s = Int(sec)
+        let m = s / 60
+        let r = s % 60
+        return String(format: "%d:%02d", m, r)
+    }
+
+    var body: some View {
+        ZStack {
+            AuroraBackground(accent: vm.accent)
+
+            if let item = playerMgr.currentItem {
+                VStack(spacing: 18) {
+                    topBar(item)
+
+                    if item.isVideo {
+                        KovaVideoSurface(
+                            player: playerMgr.player,
+                            detached: playerMgr.isBackgroundDetached,
+                            fillMode: isFilledVideo ? .resizeAspectFill : .resizeAspect
+                        )
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 290)
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .stroke(KovaStyle.border(scheme), lineWidth: 1)
+                        )
+                        .shadow(color: Color.black.opacity(0.45), radius: 20, y: 10)
+                    } else {
+                        audioArtworkCard(item)
+                    }
+
+                    VStack(spacing: 6) {
+                        Text(item.name)
+                            .font(.title3.weight(.heavy))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                        Text("\(item.ext.uppercased()) • \(item.formattedSize) • Tam Çözünürlük")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(vm.accent.secondary)
+                    }
+                    .padding(.horizontal, 8)
+
+                    progressScrubber
+                    transportControls
+                    extraActionsRow(item)
+                    Spacer(minLength: 8)
+                }
+                .padding(18)
+            }
+        }
+        .onChange(of: playerMgr.currentTime) { newVal in
+            if !isDraggingSlider {
+                sliderValue = newVal
+            }
+        }
+    }
+
+    private func topBar(_ item: LocalMediaItem) -> some View {
+        HStack {
+            Button {
+                Haptics.light()
+                playerMgr.isFullScreenPresented = false
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 16, weight: .bold))
+                    .frame(width: 38, height: 38)
+                    .background(KovaStyle.surface(scheme))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            Text("Kova Player")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Color.secondary)
+
+            Spacer()
+
+            if item.isVideo {
+                Button {
+                    Haptics.light()
+                    isFilledVideo.toggle()
+                } label: {
+                    Image(systemName: isFilledVideo ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 15, weight: .bold))
+                        .frame(width: 38, height: 38)
+                        .background(KovaStyle.surface(scheme))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Color.clear.frame(width: 38, height: 38)
+            }
+        }
+    }
+
+    private func audioArtworkCard(_ item: LocalMediaItem) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(vm.accent.gradient)
+                .frame(width: 240, height: 240)
+                .shadow(color: vm.accent.primary.opacity(0.45), radius: 24, y: 12)
+            VStack(spacing: 12) {
+                Image(systemName: playerMgr.isPlaying ? "waveform" : "music.note")
+                    .font(.system(size: 64, weight: .bold))
+                    .foregroundStyle(Color.white)
+                Text("Arka Plan Modu Açık")
+                    .font(.caption.weight(.bold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Color.black.opacity(0.22))
+                    .foregroundStyle(Color.white)
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(.vertical, 12)
+    }
+
+    private var progressScrubber: some View {
+        VStack(spacing: 4) {
+            Slider(
+                value: $sliderValue,
+                in: 0...max(playerMgr.duration, 1),
+                onEditingChanged: { editing in
+                    isDraggingSlider = editing
+                    if !editing {
+                        playerMgr.seek(to: sliderValue)
+                    }
+                }
+            )
+            .tint(vm.accent.primary)
+
+            HStack {
+                Text(formatTime(isDraggingSlider ? sliderValue : playerMgr.currentTime))
+                Spacer()
+                Text(formatTime(playerMgr.duration))
+            }
+            .font(.caption2.monospacedDigit().weight(.semibold))
+            .foregroundStyle(Color.secondary)
+        }
+    }
+
+    private var transportControls: some View {
+        HStack(spacing: 20) {
+            Button { playerMgr.playPrevious() } label: {
+                Image(systemName: "backward.end.fill").font(.system(size: 22, weight: .bold))
+            }
+            .buttonStyle(.plain)
+
+            Button { playerMgr.skip(by: -10) } label: {
+                Image(systemName: "gobackward.10").font(.system(size: 22, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+
+            Button { playerMgr.togglePlayPause() } label: {
+                ZStack {
+                    Circle()
+                        .fill(vm.accent.gradient)
+                        .frame(width: 68, height: 68)
+                        .shadow(color: vm.accent.primary.opacity(0.45), radius: 14, y: 6)
+                    Image(systemName: playerMgr.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(Color.white)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Button { playerMgr.skip(by: 10) } label: {
+                Image(systemName: "goforward.10").font(.system(size: 22, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+
+            Button { playerMgr.playNext() } label: {
+                Image(systemName: "forward.end.fill").font(.system(size: 22, weight: .bold))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func extraActionsRow(_ item: LocalMediaItem) -> some View {
+        HStack(spacing: 10) {
+            Menu {
+                ForEach([Float(0.75), 1.0, 1.25, 1.5, 2.0], id: \.self) { r in
+                    Button("\(String(format: "%.2gx", r))") { playerMgr.setRate(r) }
+                }
+            } label: {
+                Label("\(String(format: "%.2gx", playerMgr.playbackRate))", systemImage: "gauge.medium")
+                    .font(.caption.bold())
+                    .padding(.horizontal, 12)
+                    .frame(height: 38)
+                    .background(KovaStyle.surface(scheme))
+                    .clipShape(Capsule())
+            }
+
+            Button {
+                Haptics.light()
+                playerMgr.repeatOne.toggle()
+            } label: {
+                Label("Tekrar", systemImage: "repeat.1")
+                    .font(.caption.bold())
+                    .padding(.horizontal, 12)
+                    .frame(height: 38)
+                    .background(playerMgr.repeatOne ? vm.accent.primary : KovaStyle.surface(scheme))
+                    .foregroundStyle(playerMgr.repeatOne ? Color.white : Color.primary)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+
+            if item.isVideo {
+                Button {
+                    Task { await vm.saveLocalVideoToPhotos(item) }
+                } label: {
+                    Label("Galeri", systemImage: "photo.badge.plus")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 12)
+                        .frame(height: 38)
+                        .background(KovaStyle.surface(scheme))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Button {
+                playerMgr.isFullScreenPresented = false
+                vm.shareFileURL = item.url
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.caption.bold())
+                    .frame(width: 38, height: 38)
+                    .background(KovaStyle.surface(scheme))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+// MARK: - Uygulama İçi YouTube / Sosyal Medya Tarayıcı Modeli
+
+@MainActor
+final class BrowserController: NSObject, ObservableObject, WKNavigationDelegate {
+    @Published var currentURL: String = "https://m.youtube.com"
+    @Published var pageTitle: String = "YouTube"
+    @Published var canGoBack: Bool = false
+    @Published var canGoForward: Bool = false
+    @Published var isLoading: Bool = false
+
+    let webView: WKWebView
+    private var observations: [NSKeyValueObservation] = []
+
+    override init() {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        self.webView = WKWebView(frame: .zero, configuration: config)
+        super.init()
+
+        webView.navigationDelegate = self
+        webView.allowsBackForwardNavigationGestures = true
+
+        observations.append(webView.observe(\.url, options: [.new]) { [weak self] wv, _ in
+            Task { @MainActor in self?.currentURL = wv.url?.absoluteString ?? "" }
+        })
+        observations.append(webView.observe(\.title, options: [.new]) { [weak self] wv, _ in
+            Task { @MainActor in if let t = wv.title, !t.isEmpty { self?.pageTitle = t } }
+        })
+        observations.append(webView.observe(\.canGoBack, options: [.new]) { [weak self] wv, _ in
+            Task { @MainActor in self?.canGoBack = wv.canGoBack }
+        })
+        observations.append(webView.observe(\.canGoForward, options: [.new]) { [weak self] wv, _ in
+            Task { @MainActor in self?.canGoForward = wv.canGoForward }
+        })
+        observations.append(webView.observe(\.isLoading, options: [.new]) { [weak self] wv, _ in
+            Task { @MainActor in self?.isLoading = wv.isLoading }
+        })
+
+        if let u = URL(string: "https://m.youtube.com") {
+            webView.load(URLRequest(url: u))
+        }
+    }
+
+    var isMediaPage: Bool {
+        let lower = currentURL.lowercased()
+        if lower.contains("youtube.com/watch") || lower.contains("youtube.com/shorts/") || lower.contains("youtu.be/") { return true }
+        if lower.contains("instagram.com/reel/") || lower.contains("instagram.com/p/") { return true }
+        if lower.contains("tiktok.com/") && lower.contains("/video/") { return true }
+        return false
+    }
+
+    func load(_ urlStr: String) {
+        guard let u = URL(string: urlStr) else { return }
+        webView.load(URLRequest(url: u))
+    }
+
+    func goBack() { if webView.canGoBack { webView.goBack() } }
+    func goForward() { if webView.canGoForward { webView.goForward() } }
+    func reload() { webView.reload() }
+}
+
+struct KovaWebViewContainer: UIViewRepresentable {
+    let webView: WKWebView
+    func makeUIView(context: Context) -> WKWebView { webView }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
 
 struct ShareSheet: UIViewControllerRepresentable {
     let items: [Any]
@@ -436,17 +1097,13 @@ final class KovaViewModel: ObservableObject {
     func switchTab(to target: Int) {
         if target != selectedTab {
             previousTab = selectedTab
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                selectedTab = target
-            }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) { selectedTab = target }
         }
     }
 
     func goBackTab() {
         let dest = (previousTab != selectedTab) ? previousTab : 0
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-            selectedTab = dest
-        }
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) { selectedTab = dest }
     }
 
     func applyPreset(_ preset: QuickPreset) {
@@ -498,9 +1155,7 @@ final class KovaViewModel: ObservableObject {
         if let str = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
            (str.hasPrefix("http://") || str.hasPrefix("https://")),
            str != mediaURL {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                detectedClipboardURL = str
-            }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { detectedClipboardURL = str }
         } else {
             detectedClipboardURL = nil
         }
@@ -578,7 +1233,7 @@ final class KovaViewModel: ObservableObject {
                 let health = try? JSONDecoder().decode(HealthResponse.self, from: data)
                 isConnected = true
                 connectionText = "Bağlı"
-                serverVersion = health?.version ?? "2.1"
+                serverVersion = health?.version ?? "2.2"
                 if !silent { showBanner("Sunucu hazır (v\(serverVersion)).", isError: false) }
             } else {
                 isConnected = false
@@ -621,6 +1276,36 @@ final class KovaViewModel: ObservableObject {
                 }
             }
             Haptics.success()
+        } catch {
+            showBanner(error.localizedDescription, isError: true)
+        }
+    }
+
+    func quickDownloadFromBrowser(url: String, title: String, chosenKind: String, chosenRes: Int) async {
+        Haptics.medium()
+        isBusy = true
+        defer { isBusy = false }
+
+        let body: [String: Any] = [
+            "url": url,
+            "title": title,
+            "kind": chosenKind,
+            "bitrate": 320,
+            "res": chosenRes,
+            "embedCover": true,
+            "squareCover": true
+        ]
+        do {
+            let req = try makeRequest(path: "/api/jobs", method: "POST", jsonBody: body)
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse else { return }
+            if !(200...299).contains(http.statusCode) {
+                showBanner(parseServerError(data, statusCode: http.statusCode), isError: true)
+                return
+            }
+            showBanner("İndirme başladı (\(chosenKind.uppercased()))!", isError: false)
+            switchTab(to: 2)
+            await refreshJobs()
         } catch {
             showBanner(error.localizedDescription, isError: true)
         }
@@ -673,7 +1358,7 @@ final class KovaViewModel: ObservableObject {
             detectedClipboardURL = nil
             preview = nil
             showBanner("İndirme başladı! Bitince otomatik kaydedilecek.", isError: false)
-            switchTab(to: 1)
+            switchTab(to: 2)
             await refreshJobs()
         } catch {
             showBanner(error.localizedDescription, isError: true)
@@ -768,37 +1453,53 @@ final class KovaViewModel: ObservableObject {
     }
 }
 
-// MARK: - Ana Sekme Yapısı
+// MARK: - Ana Sekme Yapısı + Mini-Player Çubuğu
 
 struct RootTabView: View {
     @StateObject private var vm = KovaViewModel()
+    @StateObject private var playerMgr = KovaPlayerManager()
     private let timer = Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        TabView(selection: $vm.selectedTab) {
-            HomeStudioTab(vm: vm)
-                .tabItem { Label("Stüdyo", systemImage: "sparkles.rectangle.stack.fill") }
-                .tag(0)
+        ZStack(alignment: .bottom) {
+            TabView(selection: $vm.selectedTab) {
+                HomeStudioTab(vm: vm, playerMgr: playerMgr)
+                    .tabItem { Label("Stüdyo", systemImage: "sparkles.rectangle.stack.fill") }
+                    .tag(0)
 
-            DownloadsQueueTab(vm: vm)
-                .tabItem { Label("İndirmeler", systemImage: "arrow.down.circle.fill") }
-                .badge(vm.activeJobCount)
-                .tag(1)
+                BrowserExploreTab(vm: vm)
+                    .tabItem { Label("YouTube", systemImage: "play.rectangle.fill") }
+                    .tag(1)
 
-            MediaLibraryTab(vm: vm)
-                .tabItem { Label("Kütüphane", systemImage: "play.square.stack.fill") }
-                .tag(2)
+                DownloadsQueueTab(vm: vm)
+                    .tabItem { Label("İndirmeler", systemImage: "arrow.down.circle.fill") }
+                    .badge(vm.activeJobCount)
+                    .tag(2)
 
-            SettingsHubTab(vm: vm)
-                .tabItem { Label("Ayarlar", systemImage: "slider.horizontal.3") }
-                .tag(3)
+                MediaLibraryTab(vm: vm, playerMgr: playerMgr)
+                    .tabItem { Label("Kütüphane", systemImage: "play.square.stack.fill") }
+                    .tag(3)
+
+                SettingsHubTab(vm: vm)
+                    .tabItem { Label("Ayarlar", systemImage: "slider.horizontal.3") }
+                    .tag(4)
+            }
+            .tint(vm.accent.primary)
+
+            if playerMgr.currentItem != nil && !playerMgr.isFullScreenPresented {
+                MiniPlayerBar(playerMgr: playerMgr, accent: vm.accent)
+                    .padding(.bottom, 54)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
-        .tint(vm.accent.primary)
         .task { await vm.refreshAll() }
         .onReceive(timer) { _ in Task { await vm.refreshJobs() } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             vm.checkClipboard()
             vm.refreshLocalLibrary()
+        }
+        .sheet(isPresented: $playerMgr.isFullScreenPresented) {
+            KovaPlayerSheet(playerMgr: playerMgr, vm: vm)
         }
         .sheet(isPresented: Binding(
             get: { vm.shareFileURL != nil },
@@ -806,6 +1507,153 @@ struct RootTabView: View {
         )) {
             if let url = vm.shareFileURL { ShareSheet(items: [url]) }
         }
+    }
+}
+
+// MARK: - Sekme 2: Uygulama İçi YouTube / Sosyal Medya Tarayıcı
+
+struct BrowserExploreTab: View {
+    @ObservedObject var vm: KovaViewModel
+    @StateObject private var browser = BrowserController()
+    @Environment(\.colorScheme) private var scheme
+    @State private var showFormatPicker: Bool = false
+
+    var body: some View {
+        NavigationStack {
+            ZStack(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    topControlsBar
+                    KovaWebViewContainer(webView: browser.webView)
+                        .ignoresSafeArea(edges: .bottom)
+                }
+
+                if browser.isMediaPage || !browser.currentURL.isEmpty {
+                    floatingDownloadBar
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 14)
+                }
+            }
+            .background(KovaStyle.bg(scheme))
+            .navigationTitle("Keşfet & İndir")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { StatusBadgeButton(vm: vm) }
+            }
+            .confirmationDialog(
+                "Ne olarak indirilsin?",
+                isPresented: $showFormatPicker,
+                titleVisibility: .visible
+            ) {
+                Button("MP3 Müzik (320 kbps)") {
+                    Task { await vm.quickDownloadFromBrowser(url: browser.currentURL, title: browser.pageTitle, chosenKind: "mp3", chosenRes: 1080) }
+                }
+                Button("M4A Müzik (En Hızlı)") {
+                    Task { await vm.quickDownloadFromBrowser(url: browser.currentURL, title: browser.pageTitle, chosenKind: "m4a", chosenRes: 1080) }
+                }
+                Button("MP4 Video (1080p Galeriye)") {
+                    Task { await vm.quickDownloadFromBrowser(url: browser.currentURL, title: browser.pageTitle, chosenKind: "mp4", chosenRes: 1080) }
+                }
+                Button("MP4 Video (4K Ultra)") {
+                    Task { await vm.quickDownloadFromBrowser(url: browser.currentURL, title: browser.pageTitle, chosenKind: "mp4", chosenRes: 2160) }
+                }
+                Button("İptal", role: .cancel) {}
+            } message: {
+                Text(browser.pageTitle)
+            }
+        }
+    }
+
+    private var topControlsBar: some View {
+        VStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(BROWSER_SITES) { site in
+                        Button {
+                            Haptics.light()
+                            browser.load(site.url)
+                        } label: {
+                            Label(site.label, systemImage: site.icon)
+                                .font(.caption.weight(.bold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(KovaStyle.surface(scheme))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+
+            HStack(spacing: 10) {
+                Button { browser.goBack() } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(browser.canGoBack ? Color.primary : Color.secondary.opacity(0.4))
+                }
+                .disabled(!browser.canGoBack)
+
+                Button { browser.goForward() } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(browser.canGoForward ? Color.primary : Color.secondary.opacity(0.4))
+                }
+                .disabled(!browser.canGoForward)
+
+                Text(browser.pageTitle)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(KovaStyle.surface(scheme))
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+
+                Button { browser.reload() } label: {
+                    if browser.isLoading {
+                        ProgressView().scaleEffect(0.8)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 15, weight: .bold))
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+        }
+        .padding(.top, 6)
+        .background(KovaStyle.card(scheme))
+        .overlay(Divider(), alignment: .bottom)
+    }
+
+    private var floatingDownloadBar: some View {
+        Button {
+            Haptics.medium()
+            showFormatPicker = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 22, weight: .bold))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(browser.isMediaPage ? "Bu Şarkıyı / Videoyu İndir" : "Bu Sayfayı İndir")
+                        .font(.subheadline.weight(.heavy))
+                    Text("MP3, M4A veya MP4 (Galeri) seç")
+                        .font(.caption2)
+                        .opacity(0.9)
+                }
+                Spacer()
+                Image(systemName: "chevron.up.circle.fill")
+                    .font(.system(size: 18))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(vm.accent.gradient)
+            .foregroundStyle(Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .shadow(color: vm.accent.primary.opacity(0.45), radius: 14, y: 6)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -864,10 +1712,11 @@ struct StatMiniCard: View {
     }
 }
 
-// MARK: - Sekme 1: Ultra Premium Stüdyo (Modüler Alt Görünümler)
+// MARK: - Sekme 1: Ultra Premium Stüdyo
 
 struct HomeStudioTab: View {
     @ObservedObject var vm: KovaViewModel
+    @ObservedObject var playerMgr: KovaPlayerManager
     @Environment(\.colorScheme) private var scheme
     @Namespace private var segNS
 
@@ -889,6 +1738,7 @@ struct HomeStudioTab: View {
                         platformsStrip
                     }
                     .padding(16)
+                    .padding(.bottom, playerMgr.currentItem != nil ? 64 : 0)
                 }
                 .refreshable { await vm.refreshAll() }
             }
@@ -914,7 +1764,7 @@ struct HomeStudioTab: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text("Kova Stüdyo").font(.title3.weight(.heavy))
-                        Text("v5.1")
+                        Text("v6.1")
                             .font(.system(size: 10, weight: .black))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
@@ -938,7 +1788,7 @@ struct HomeStudioTab: View {
     }
 
     private var serverWarningBanner: some View {
-        Button { vm.switchTab(to: 3) } label: {
+        Button { vm.switchTab(to: 4) } label: {
             HStack(spacing: 10) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.orange)
                 Text("Başlamak için Ayarlar'dan sunucu adresini gir").font(.footnote.weight(.bold))
@@ -1387,7 +2237,7 @@ struct HomeStudioTab: View {
             HStack {
                 Text("Son İndirilenler").font(.subheadline.weight(.bold))
                 Spacer()
-                Button("Tümünü Gör") { vm.switchTab(to: 2) }
+                Button("Tümünü Gör") { vm.switchTab(to: 3) }
                     .font(.caption.weight(.bold))
                     .foregroundStyle(vm.accent.primary)
             }
@@ -1396,7 +2246,10 @@ struct HomeStudioTab: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(vm.localLibrary.prefix(6)) { item in
-                        NavigationLink(destination: MediaDetailView(item: item, vm: vm)) {
+                        Button {
+                            Haptics.light()
+                            playerMgr.play(item: item, queue: vm.localLibrary, openFull: true)
+                        } label: {
                             VStack(alignment: .leading, spacing: 8) {
                                 ZStack {
                                     RoundedRectangle(cornerRadius: 12)
@@ -1448,7 +2301,7 @@ struct HomeStudioTab: View {
     }
 }
 
-// MARK: - Sekme 2: İndirmeler
+// MARK: - Sekme 3: İndirmeler
 
 struct DownloadsQueueTab: View {
     @ObservedObject var vm: KovaViewModel
@@ -1496,10 +2349,10 @@ struct DownloadsQueueTab: View {
                 .font(.system(size: 42))
                 .foregroundStyle(vm.accent.primary.opacity(0.7))
             Text("Kuyruk Boş").font(.headline.bold())
-            Text("Stüdyo sekmesinden indirme başlattığında canlı hız ve ilerleme burada görünür.")
+            Text("Stüdyo veya YouTube sekmesinden indirme başlattığında canlı hız ve ilerleme burada görünür.")
                 .font(.caption).foregroundStyle(Color.secondary).multilineTextAlignment(.center)
-            Button { vm.switchTab(to: 0) } label: {
-                Text("İndirme Başlat")
+            Button { vm.switchTab(to: 1) } label: {
+                Text("YouTube'a Git")
                     .font(.caption.bold())
                     .padding(.horizontal, 18)
                     .frame(height: 36)
@@ -1603,10 +2456,11 @@ struct JobRowCard: View {
     }
 }
 
-// MARK: - Sekme 3: Kütüphane
+// MARK: - Sekme 4: Kütüphane (Tam Ekran Arka Plan Oynatıcılı)
 
 struct MediaLibraryTab: View {
     @ObservedObject var vm: KovaViewModel
+    @ObservedObject var playerMgr: KovaPlayerManager
     @Environment(\.colorScheme) private var scheme
     @State private var searchText: String = ""
     @State private var filter: String = "all"
@@ -1653,7 +2507,7 @@ struct MediaLibraryTab: View {
                                     .font(.system(size: 42))
                                     .foregroundStyle(vm.accent.secondary.opacity(0.7))
                                 Text("Kütüphane Boş").font(.headline.bold())
-                                Text("İndirdiğin tüm müzik ve videolar burada toplanır; internetsiz oynatabilir, paylaşabilir veya Galeriye kaydedebilirsin.")
+                                Text("İndirdiğin tüm müzik ve videolar burada toplanır; internetsiz ve arka planda kesintisiz çalabilirsin.")
                                     .font(.caption).foregroundStyle(Color.secondary).multilineTextAlignment(.center)
                             }
                             .frame(maxWidth: .infinity)
@@ -1662,32 +2516,54 @@ struct MediaLibraryTab: View {
                             .glassCard(radius: 22)
                         } else {
                             ForEach(filteredItems) { item in
-                                NavigationLink(destination: MediaDetailView(item: item, vm: vm)) {
-                                    HStack(spacing: 12) {
-                                        ZStack {
-                                            RoundedRectangle(cornerRadius: 13)
-                                                .fill((item.isVideo ? vm.accent.primary : vm.accent.secondary).opacity(0.20))
-                                                .frame(width: 50, height: 50)
-                                            Image(systemName: item.isVideo ? "play.fill" : "music.note")
-                                                .font(.system(size: 18, weight: .bold))
-                                                .foregroundStyle(item.isVideo ? vm.accent.primary : vm.accent.secondary)
+                                HStack(spacing: 12) {
+                                    Button {
+                                        Haptics.light()
+                                        playerMgr.play(item: item, queue: filteredItems, openFull: true)
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            ZStack {
+                                                RoundedRectangle(cornerRadius: 13)
+                                                    .fill((item.isVideo ? vm.accent.primary : vm.accent.secondary).opacity(0.20))
+                                                    .frame(width: 50, height: 50)
+                                                Image(systemName: playerMgr.currentItem?.id == item.id && playerMgr.isPlaying ? "waveform" : (item.isVideo ? "play.fill" : "music.note"))
+                                                    .font(.system(size: 18, weight: .bold))
+                                                    .foregroundStyle(item.isVideo ? vm.accent.primary : vm.accent.secondary)
+                                            }
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(item.name).font(.subheadline.bold()).lineLimit(1)
+                                                Text("\(item.ext.uppercased()) • \(item.formattedSize)")
+                                                    .font(.caption).foregroundStyle(Color.secondary)
+                                            }
+                                            Spacer()
                                         }
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text(item.name).font(.subheadline.bold()).lineLimit(1)
-                                            Text("\(item.ext.uppercased()) • \(item.formattedSize)")
-                                                .font(.caption).foregroundStyle(Color.secondary)
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.secondary)
                                     }
-                                    .padding(12)
-                                    .glassCard(radius: 17)
+                                    .buttonStyle(.plain)
+
+                                    Button { vm.shareFileURL = item.url } label: {
+                                        Image(systemName: "square.and.arrow.up")
+                                            .frame(width: 34, height: 34)
+                                            .background(KovaStyle.surface(scheme))
+                                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    Button { vm.deleteLocalItem(item) } label: {
+                                        Image(systemName: "trash")
+                                            .frame(width: 34, height: 34)
+                                            .background(KovaStyle.surface(scheme))
+                                            .foregroundStyle(Color.red.opacity(0.85))
+                                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
+                                .padding(12)
+                                .glassCard(radius: 17)
                             }
                         }
                     }
                     .padding(16)
+                    .padding(.bottom, playerMgr.currentItem != nil ? 64 : 0)
                 }
                 .refreshable { vm.refreshLocalLibrary() }
             }
@@ -1698,102 +2574,7 @@ struct MediaLibraryTab: View {
     }
 }
 
-// MARK: - Medya Detay & Yerleşik Oynatıcı (Standart iOS Sağa Sürükle Geri Git!)
-
-struct MediaDetailView: View {
-    let item: LocalMediaItem
-    @ObservedObject var vm: KovaViewModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var player: AVPlayer?
-
-    var body: some View {
-        ZStack {
-            AuroraBackground(accent: vm.accent)
-
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 16) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .fill(Color.black)
-                            .frame(height: item.isVideo ? 260 : 180)
-                        if let player {
-                            VideoPlayer(player: player)
-                                .frame(height: item.isVideo ? 260 : 180)
-                                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                        }
-                    }
-                    .shadow(color: Color.black.opacity(0.35), radius: 16, y: 8)
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(item.name).font(.headline.weight(.bold))
-                        HStack(spacing: 12) {
-                            Label(item.ext.uppercased(), systemImage: item.isVideo ? "film" : "music.note")
-                            Label(item.formattedSize, systemImage: "internaldrive")
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.secondary)
-                        Text("Kaydedilme: \(item.formattedDate)")
-                            .font(.caption2)
-                            .foregroundStyle(Color.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .glassCard(radius: 20)
-
-                    VStack(spacing: 10) {
-                        if item.isVideo {
-                            Button { Task { await vm.saveLocalVideoToPhotos(item) } } label: {
-                                Label("Fotoğraflar (Galeri) Uygulamasına Kaydet", systemImage: "photo.badge.plus")
-                                    .font(.subheadline.bold())
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 50)
-                                    .background(vm.accent.gradient)
-                                    .foregroundStyle(Color.white)
-                                    .clipShape(RoundedRectangle(cornerRadius: 15))
-                            }
-                        }
-
-                        Button { vm.shareFileURL = item.url } label: {
-                            Label("Paylaş / AirDrop / WhatsApp", systemImage: "square.and.arrow.up")
-                                .font(.subheadline.bold())
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 50)
-                                .glassCard(radius: 15)
-                        }
-                        .buttonStyle(.plain)
-
-                        Button(role: .destructive) {
-                            player?.pause()
-                            vm.deleteLocalItem(item)
-                            dismiss()
-                        } label: {
-                            Label("Cihazdan Sil", systemImage: "trash.fill")
-                                .font(.subheadline.bold())
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 48)
-                                .background(Color.red.opacity(0.16))
-                                .foregroundStyle(Color.red)
-                                .clipShape(RoundedRectangle(cornerRadius: 15))
-                        }
-                    }
-                }
-                .padding(16)
-            }
-        }
-        .navigationTitle(item.isVideo ? "Video" : "Müzik")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-            try? AVAudioSession.sharedInstance().setActive(true)
-            let p = AVPlayer(url: item.url)
-            player = p
-            p.play()
-        }
-        .onDisappear { player?.pause() }
-    }
-}
-
-// MARK: - Sekme 4: Ayarlar
+// MARK: - Sekme 5: Ayarlar
 
 struct SettingsHubTab: View {
     @ObservedObject var vm: KovaViewModel
@@ -1822,7 +2603,7 @@ struct SettingsHubTab: View {
     private var serverCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Sunucu Bağlantısı", systemImage: "network").font(.headline.bold())
-            Text("Bilgisayarındaki Cloudflare HTTPS adresini (https://...trycloudflare.com) ve PIN'ini gir.")
+            Text("Ofis bilgisayarındaki Cloudflare HTTPS adresini (https://...trycloudflare.com) ve PIN'ini gir.")
                 .font(.caption).foregroundStyle(Color.secondary)
 
             TextField("https://....trycloudflare.com", text: $vm.serverURL)
@@ -1924,7 +2705,7 @@ struct SettingsHubTab: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("ADNAN YILMAZ").font(.subheadline.weight(.heavy))
-                    Text("Kova iOS v5.1 Ultra Premium • Hakkında")
+                    Text("Kova iOS v6.1 • Hakkında")
                         .font(.caption)
                         .foregroundStyle(Color.secondary)
                 }
@@ -1957,17 +2738,17 @@ struct AboutDetailView: View {
                     }
                     .padding(.top, 16)
 
-                    Text("Kova iOS v5.1").font(.title2.weight(.heavy))
+                    Text("Kova iOS v6.1").font(.title2.weight(.heavy))
                     Text("Programı Yazan: ADNAN YILMAZ")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(vm.accent.secondary)
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Kova, tamamen reklamsız, kişisel ve yüksek hızlı bir medya indirici ve çevrimdışı oynatıcıdır. Tüm dönüştürmeler kendi bilgisayarında yapılır ve iPhone'a aktarıldıktan sonra otomatik temizlenir.")
+                        Text("Kova; uygulama içi YouTube tarayıcısı, reklamsız medya indiricisi ve arka plan destekli tam çözünürlüklü medya oynatıcısıdır. Tüm dönüştürmeler ofis bilgisayarında yapılır ve iPhone'a aktarıldıktan sonra otomatik temizlenir.")
                             .font(.footnote)
                             .foregroundStyle(Color.secondary)
                         Divider()
-                        LabeledContent("Sürüm", value: "5.1 Ultra Premium")
+                        LabeledContent("Sürüm", value: "6.1 (Arka Plan Player)")
                         LabeledContent("Sunucu", value: vm.isConnected ? "Bağlı (v\(vm.serverVersion))" : "Bağlı Değil")
                         LabeledContent("Kütüphane", value: "\(vm.localLibrary.count) dosya (\(vm.totalLibrarySize))")
                     }
