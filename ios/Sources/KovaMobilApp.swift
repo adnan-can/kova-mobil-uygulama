@@ -1,4 +1,4 @@
-// Kova iOS v6.1 — Yerleşik YouTube + Temaya Uygun Arka Plan Player + Ultra Premium
+// Kova iOS v6.2 — Yerleşik YouTube + Temaya Uygun Arka Plan Player + Ultra Premium
 // Programı Yazan: ADNAN YILMAZ
 // Özellikler:
 // - Donmasız, tam çözünürlüklü donanım hızlandırmalı AVPlayer (AVPlayerLayer + PiP)
@@ -399,10 +399,13 @@ final class KovaPlayerManager: NSObject, ObservableObject {
         observePlayer()
     }
 
+    weak var activeVideoLayer: AVPlayerLayer?
+
     private func configureAudioSession() {
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.allowAirPlay, .allowBluetooth])
-            try AVAudioSession.sharedInstance().setActive(true)
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default)
+            try session.setActive(true)
         } catch {}
     }
 
@@ -441,8 +444,11 @@ final class KovaPlayerManager: NSObject, ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
-                self?.isBackgroundDetached = true
+            guard let self else { return }
+            self.activeVideoLayer?.player = nil
+            self.isBackgroundDetached = true
+            if self.isPlaying {
+                self.player.playImmediately(atRate: self.playbackRate)
             }
         }
 
@@ -451,9 +457,9 @@ final class KovaPlayerManager: NSObject, ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
-                self?.isBackgroundDetached = false
-            }
+            guard let self else { return }
+            self.isBackgroundDetached = false
+            self.activeVideoLayer?.player = self.player
         }
     }
 
@@ -597,7 +603,7 @@ final class PlayerContainerUIView: UIView {
 }
 
 struct KovaVideoSurface: UIViewRepresentable {
-    let player: AVPlayer
+    @ObservedObject var playerMgr: KovaPlayerManager
     let detached: Bool
     let fillMode: AVLayerVideoGravity
 
@@ -605,7 +611,8 @@ struct KovaVideoSurface: UIViewRepresentable {
         let v = PlayerContainerUIView()
         v.backgroundColor = .black
         v.playerLayer.videoGravity = fillMode
-        v.playerLayer.player = detached ? nil : player
+        v.playerLayer.player = detached ? nil : playerMgr.player
+        playerMgr.activeVideoLayer = v.playerLayer
         if AVPictureInPictureController.isPictureInPictureSupported() {
             v.pipController = AVPictureInPictureController(playerLayer: v.playerLayer)
         }
@@ -614,12 +621,13 @@ struct KovaVideoSurface: UIViewRepresentable {
 
     func updateUIView(_ uiView: PlayerContainerUIView, context: Context) {
         uiView.playerLayer.videoGravity = fillMode
+        playerMgr.activeVideoLayer = uiView.playerLayer
         if detached {
             if uiView.playerLayer.player != nil {
                 uiView.playerLayer.player = nil
             }
-        } else if uiView.playerLayer.player !== player {
-            uiView.playerLayer.player = player
+        } else if uiView.playerLayer.player !== playerMgr.player {
+            uiView.playerLayer.player = playerMgr.player
         }
     }
 }
@@ -716,7 +724,7 @@ struct KovaPlayerSheet: View {
 
                     if item.isVideo {
                         KovaVideoSurface(
-                            player: playerMgr.player,
+                            playerMgr: playerMgr,
                             detached: playerMgr.isBackgroundDetached,
                             fillMode: isFilledVideo ? .resizeAspectFill : .resizeAspect
                         )
@@ -1764,7 +1772,7 @@ struct HomeStudioTab: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text("Kova Stüdyo").font(.title3.weight(.heavy))
-                        Text("v6.1")
+                        Text("v6.2")
                             .font(.system(size: 10, weight: .black))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
@@ -2705,7 +2713,7 @@ struct SettingsHubTab: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("ADNAN YILMAZ").font(.subheadline.weight(.heavy))
-                    Text("Kova iOS v6.1 • Hakkında")
+                    Text("Kova iOS v6.2 • Hakkında")
                         .font(.caption)
                         .foregroundStyle(Color.secondary)
                 }
@@ -2738,7 +2746,7 @@ struct AboutDetailView: View {
                     }
                     .padding(.top, 16)
 
-                    Text("Kova iOS v6.1").font(.title2.weight(.heavy))
+                    Text("Kova iOS v6.2").font(.title2.weight(.heavy))
                     Text("Programı Yazan: ADNAN YILMAZ")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(vm.accent.secondary)
